@@ -4,6 +4,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from app.airports import describe
 from app.config import Settings, check_fps, check_size
 from app.parse import ParseError, Track, parse_file, parse_kml, parse_kml_info
 from app.prep import build_path, clean, ease, prepare, same_flight, to_unit
@@ -136,10 +137,14 @@ def test_same_flight():
     assert same_flight(no_time, kml)
 
 
-def test_labels():
+def test_airports():
     data = fr24_kml()
-    assert prepare(parse_kml(data), Settings(), info=parse_kml_info(data))["labels"] == ["FRA", "DFW"]
-    assert prepare(parse_kml(data), Settings())["labels"] == []
+    assert prepare(parse_kml(data), Settings(), info=parse_kml_info(data))["airports"] == [
+        {"code": "FRA", "city": describe("FRA", "Frankfurt")["city"], "country": "de"},
+        {"code": "DFW", "city": "Dallas", "country": "us"}]
+    assert prepare(parse_kml(data), Settings())["airports"] == []
+    data = fr24_kml(airports=("MUC", "MUC"))
+    assert [airport["code"] for airport in prepare(parse_kml(data), Settings(), info=parse_kml_info(data))["airports"]] == ["MUC"]
 
 
 def test_plane_ends_up_in_the_job():

@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from render.camera import FOV, camera_path, label_margin, project
+from render.camera import FOV, job_views, project
 
 from .config import Settings
 from .prep import to_unit
@@ -47,16 +47,17 @@ class Tile:
         return (width + 2 * GUTTER) * (height + 2 * GUTTER) * MEMORY_PER_PIXEL / 1e6
 
 
-def visible_detail(points: np.ndarray, progress: np.ndarray, width: int, height: int) -> np.ndarray:
+def visible_detail(job: dict) -> np.ndarray:
     """Finest detail the video shows per tile (rows from the north), in video pixels per radian of ground.
 
     0 means that the tile is never in the picture.
     """
+    width, height = job["width"], job["height"]
     aspect = width / height
     focal = max(width, height) / (2 * np.tan(FOV / 2))
     lat, lon = np.meshgrid(np.arange(90, -91, -1), np.arange(-180, 180), indexing="ij")
     ground = to_unit(lat, lon).reshape(-1, 3)
-    views = camera_path(points, progress, aspect, label_margin(aspect))
+    views = job_views(job)
     detail = np.zeros(len(ground))
     for i in np.unique(np.linspace(0, len(views) - 1, 150).round().astype(int)):
         view = views[i]
@@ -158,7 +159,7 @@ def _box(tile: Tile, side: int) -> Box:
 def build(job_file: Path, source: Path, budget_mb: float) -> str:
     """Write the tiles next to job.json, add them to it and return a line for the log."""
     job = json.loads(job_file.read_text())
-    detail = visible_detail(np.array(job["points"]), np.array(job["progress"]), job["width"], job["height"])
+    detail = visible_detail(job)
     mosaic = Mosaic(source)
     side = mosaic.side * 4 // COLS
     tiles, headroom = plan_tiles(detail, side, budget_mb)

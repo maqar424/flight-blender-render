@@ -54,10 +54,19 @@ Die Blender-Version ist ein Build-Arg: `BLENDER_VERSION=5.2.6 docker compose bui
 ## Flugdaten
 
 Flightradar24 exportiert jeden Flug als CSV und als KML. Die Route ist in beiden gleich, die **KML** enthält zusätzlich Flugnummer
-und Flughäfen. Daraus entstehen der Titel (z. B. „AA71 FRA–DFW“, falls keiner eingegeben ist) und die Labels an Start und Ziel.
+und Flughäfen. Daraus entstehen der Titel (z. B. „AA71 FRA–DFW“, falls keiner eingegeben ist) und die Fahnen an Start und Ziel.
 
 Die KML allein genügt. Man kann auch beide Dateien zusammen auswählen: Dann nimmt das Programm die KML und prüft, ob die CSV zum
-selben Flug gehört. Mit nur einer CSV entsteht das Video ohne Labels.
+selben Flug gehört. Mit nur einer CSV entsteht das Video ohne Fahnen.
+
+## Fahnen an Start und Ziel
+
+An beiden Flughäfen steht ein Mast mit der wehenden Landesflagge, darunter Stadt und Flughafencode. Code und Stadt kommen aus der
+KML, das Land aus `app/airports.csv`. Die Städte heißen wie im Deutschen („München“ statt „Munich“), sofern `app/city_names.csv` den
+Namen kennt. Ist ein Flughafen unbekannt, fehlt nur die Flagge. Seite und Höhe der Fahnen wählt das Programm so, dass sie am Ende
+einander nicht verdecken und der Route und dem Flugzeug möglichst wenig im Weg stehen.
+
+`python scripts/build_airports.py` lädt Tabellen und Flaggen neu. Das ist nur nötig, um sie zu aktualisieren.
 
 ## Flugzeuge
 
@@ -131,7 +140,7 @@ docker compose run --rm render /opt/blender/blender -b --factory-startup --pytho
 
 ## Annahmen
 
-- Die Labels stehen am ersten und letzten Punkt der Aufzeichnung. Beginnt sie erst in der Luft, liegen sie neben dem Flughafen.
+- Die Fahnen stehen am ersten und letzten Punkt der Aufzeichnung. Beginnt sie erst in der Luft, stehen sie neben dem Flughafen.
 - Lücken in den Flugdaten werden entlang des Großkreises gefüllt.
 - Bei Rundflügen (Start ≈ Ziel) zählt für die Videolänge die Pfadlänge statt der Luftlinie.
 - Routen unter 5 km werden abgelehnt.
@@ -150,3 +159,4 @@ docker compose run --rm render /opt/blender/blender -b --factory-startup --pytho
 
 Erdtextur: NASA Visible Earth / Blue Marble Next Generation.
 Sterne: Deep Star Maps 2020, NASA/Goddard Space Flight Center Scientific Visualization Studio.
+Flughäfen: OurAirports. Städtenamen: Wikidata. Flaggen: flagcdn.com.

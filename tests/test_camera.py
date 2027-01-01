@@ -10,7 +10,7 @@ from app.prep import prepare
 
 ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT / "render"))
-from camera import camera_path, label_boxes, label_margin, project, visible  # noqa: E402
+from camera import camera_path, pin_box, pin_width, place_pins, project, visible  # noqa: E402
 
 ASPECTS = [16 / 9, 9 / 16, 1, 4, 1 / 4]
 
@@ -49,12 +49,44 @@ def test_camera_keeps_plane_and_final_route_in_frame(name, aspect):
     assert max(move) < 0.06
 
 
+@pytest.mark.parametrize("cities", [("Ulm", "Rom"), ("Frankfurt am Main", "Palma de Mallorca")])
 @pytest.mark.parametrize("aspect", ASPECTS)
 @pytest.mark.parametrize("name", CASES)
-def test_labels_are_inside_the_final_image_and_apart(name, aspect):
+def test_pins_are_inside_the_final_image_and_apart(name, aspect, cities):
     points = np.array(prepare(CASES[name](), Settings())["points"])
-    view = camera_path(points, np.array([0.0, 1.0]), aspect, label_margin(aspect))[-1]
-    offsets, half = label_boxes(view, points, aspect)
-    centres = project(view, points[[0, -1]], aspect) + offsets
-    assert (np.abs(centres) + half < 1).all()
-    assert (np.abs(centres[0] - centres[1]) > 2 * half).any()
+    widths = tuple(pin_width(city) for city in cities)
+    view = camera_path(points, np.array([0.0, 1.0]), aspect, widths)[-1]
+    feet = project(view, points[[0, -1]], aspect)
+    boxes = [pin_box(foot, width, *place, aspect)
+             for foot, width, place in zip(feet, widths, place_pins(view, points, aspect, widths))]
+    assert all(np.abs(box).max() < 1 for box in boxes)
+    assert (boxes[0][1] <= boxes[1][0]).any() or (boxes[1][1] <= boxes[0][0]).any()
+
+
+@pytest.mark.parametrize("aspect", ASPECTS)
+@pytest.mark.parametrize("name", CASES)
+def test_pins_make_room_for_the_plane(name, aspect):
+    points, progress = np.array(prepare(CASES[name](), Settings())["points"]), np.linspace(0, 1, 60)
+    planes = np.stack([np.interp(progress * (len(points) - 1), np.arange(len(points)), points[:, k]) for k in range(3)], 1)
+    widths = (0.2, 0.2)
+    views = camera_path(points, progress, aspect, widths)
+
+    def covered(places) -> int:
+        count = 0
+        for view, plane in zip(views, planes):
+            at = project(view, plane[None], aspect)[0]
+            for foot, place in zip(project(view, points[[0, -1]], aspect), places):
+                low, high = pin_box(foot, 0.2, *place, aspect)
+                count += bool(np.all((at > low) & (at < high)))
+        return count
+
+    places = place_pins(views[-1], points, aspect, widths, (views, planes))
+    assert covered(places) <= covered(place_pins(views[-1], points, aspect, widths))
+    boxes = [pin_box(foot, 0.2, *place, aspect) for foot, place in zip(project(views[-1], points[[0, -1]], aspect), places)]
+    assert all(np.abs(box).max() < 1 for box in boxes)
+
+
+def test_round_trip_has_one_pin():
+    points = np.array(prepare(CASES["hop"](), Settings())["points"])
+    view = camera_path(points, np.array([0.0, 1.0]), 1, (0.2,))[-1]
+    assert len(place_pins(view, points, 1, (0.2,))) == 1

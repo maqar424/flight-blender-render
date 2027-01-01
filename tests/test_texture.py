@@ -8,7 +8,7 @@ from app.config import Settings
 from app.parse import Track
 from app.prep import prepare, to_unit
 from app.texture import COLS, GUTTER, HEADROOM, ROWS, TILE_DEG, Mosaic, Tile, build, cut, plan_tiles, visible_detail
-from render.camera import camera_path, label_margin, project
+from render.camera import job_views, project
 
 SIDE = 96  # per file; a tile is 16 pixels wide
 FULL = 3600  # pixels per tile in the real NASA files
@@ -36,7 +36,7 @@ def route(lat, lon, **kwargs) -> dict:
 
 
 def detail_of(job: dict) -> np.ndarray:
-    return visible_detail(np.array(job["points"]), np.array(job["progress"]), job["width"], job["height"])
+    return visible_detail(job)
 
 
 SHORT = ([51.28, 50.7, 50.04], [6.77, 7.6, 8.56])
@@ -85,8 +85,7 @@ def test_everything_in_the_picture_has_a_tile(points):
     lat, lon = np.meshgrid(np.arange(-89.9, 90, 0.7), np.arange(-180, 180, 0.7), indexing="ij")
     ground = to_unit(lat, lon).reshape(-1, 3)
     tile = (((90 - lat) // TILE_DEG).astype(int).ravel(), ((lon + 180) // TILE_DEG).astype(int).ravel())
-    views = camera_path(np.array(job["points"]), np.array(job["progress"]), aspect, label_margin(aspect))
-    for view in views[::7]:
+    for view in job_views(job)[::7]:
         on_screen = np.nan_to_num(np.abs(project(view, ground, aspect)), nan=9).max(axis=1) <= 1
         seen = on_screen & (ground @ view.position > 1)
         assert seen.any() and np.all(detail[tile][seen] > 0)

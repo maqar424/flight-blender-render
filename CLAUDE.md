@@ -46,6 +46,7 @@ Browser ◀─download── /jobs/{id}/video.mp4
 │   ├── parse.py         # FR24 CSV + KML Parser
 │   ├── prep.py          # Glättung, Resampling, Kugelkoordinaten, Dauerberechnung
 │   ├── texture.py       # Erdtextur pro Job aus den NASA-Dateien zuschneiden
+│   ├── airports.py      # Land und deutscher Stadtname zu einem Flughafen
 │   ├── jobs.py          # Queue, Worker, Blender/ffmpeg-Aufrufe
 │   └── static/index.html
 ├── render/
@@ -105,6 +106,8 @@ Timestamp,UTC,Callsign,Position,Altitude,Speed,Direction
   Keine Logos. Vorschaubilder in `app/static/planes/` mit `render/plane_previews.py` erzeugen.
   Pro Frame Position aus den Punkten setzen und Ausrichtung entlang Tangente, „oben“ = Normale der Kugel (Keyframes setzen,
   kein Follow-Path-Constraint nötig – direkt keyframen ist robuster).
+- **Fahnen:** An Start und Ziel ein Mast mit wehender Landesflagge, Stadt und IATA-Code (`job["airports"]`), als Overlay vor der Kamera.
+  Platzierung in `render/camera.py`, Flaggen in `render/flags/`, Tabellen in `app/` (`scripts/build_airports.py`).
 - **Kamera:** Startet nah über dem Abflugort, folgt dem Flugzeug mit Abstand (Blick zur Erdmitte leicht versetzt),
   zoomt im Laufe des Flugs heraus, sodass am Ende die gesamte Route im Bild ist (Distanz aus Ausdehnung der Route ableiten).
   Kamerapfad glätten (Keyframes nur alle N Frames + Bezier), sonst ruckelt es.

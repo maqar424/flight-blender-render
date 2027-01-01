@@ -8,6 +8,7 @@ from scipy.signal import savgol_filter
 
 from render.planes import choose
 
+from .airports import describe
 from .config import Settings
 from .parse import FlightInfo, ParseError, Track, haversine_km
 
@@ -140,6 +141,11 @@ def prepare(track: Track, cfg: Settings, title: str = "", preview: bool = False,
         fps = min(fps, PREVIEW_FPS)
     frames = max(2, round(duration * fps))
     model, livery = plane or choose()
+    airports = [describe(info.origin, info.origin_city), describe(info.destination, info.destination_city)]
+    if not info.origin:
+        airports = []
+    elif info.origin == info.destination:  # round trip
+        airports = airports[:1]
     width, height = output_size(*(size or (cfg.width, cfg.height)), preview)
     return {
         "title": title,
@@ -158,7 +164,7 @@ def prepare(track: Track, cfg: Settings, title: str = "", preview: bool = False,
         "eevee_samples": 16 if preview else 32,
         "stars": str(cfg.stars_path),
         "plane": {"model": model, "livery": livery},
-        "labels": [] if not info.origin else [info.origin, info.destination],
+        "airports": airports,
         "points": build_path(track, cfg.alt_exaggeration).round(7).tolist(),
         "progress": ease(frames).round(6).tolist(),
     }

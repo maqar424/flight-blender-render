@@ -6,6 +6,7 @@ import io
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from html import unescape
 
 import numpy as np
 from lxml import etree
@@ -40,6 +41,8 @@ class FlightInfo:
     flight: str = ""
     origin: str = ""       # IATA code
     destination: str = ""
+    origin_city: str = ""  # in English
+    destination_city: str = ""
 
     @property
     def title(self) -> str:
@@ -123,14 +126,17 @@ def _kml_root(data: bytes) -> etree._Element:
 
 
 def parse_kml_info(data: bytes) -> FlightInfo:
-    """Flight number and airports, e.g. from the name 'AA71/AAL71' and an HTML description with two <h3>."""
+    """Flight number and airports, e.g. from the name 'AA71/AAL71' and '<h3>FRA</h3>Frankfurt' in the description."""
     document = _kml_root(data).find("{*}Document")
     if document is None:
         return FlightInfo()
     names = (document.findtext("{*}name") or "").split("/")
     flight = next((name for name in names if re.fullmatch(r"[A-Z0-9]{2,8}", name)), "")
-    airports = re.findall(r"<h3[^>]*>\s*([A-Z]{3})\s*</h3>", document.findtext("{*}description") or "")
-    return FlightInfo(flight, *(airports if len(airports) == 2 else ()))
+    airports = re.findall(r"<h3[^>]*>\s*([A-Z]{3})\s*</h3>([^<]*)", document.findtext("{*}description") or "")
+    if len(airports) != 2:
+        return FlightInfo(flight)
+    codes, cities = zip(*airports)
+    return FlightInfo(flight, *codes, *("".join(filter(str.isprintable, unescape(city))).strip() for city in cities))
 
 
 def parse_kml(data: bytes) -> Track:
