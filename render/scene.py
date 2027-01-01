@@ -19,6 +19,7 @@ from camera import (  # noqa: E402
     FOV, LABEL_ASPECT, LABEL_HEIGHT, camera_path, half_extent, label_boxes, label_margin, unit, visible)
 
 CAMERA_KEY_S = 8 / 30  # seconds between camera keyframes
+EARTH_QUADS = 15  # mesh faces per texture tile and direction
 LABEL_DEPTH = 0.05  # labels float right in front of the camera, so the globe never cuts into them
 LABEL_FADE_S = 0.3
 STAR_GAMMA, STAR_GAIN = 1.5, 25.0  # the map is very dark; more contrast keeps faint stars from looking like noise
@@ -124,39 +125,93 @@ def add_sphere(name: str, radius: float, segments: int, rings: int) -> bpy.types
     return obj
 
 
-def add_earth(texture: str) -> None:
-    if not Path(texture).is_file():
-        raise RuntimeError(f"Erdtextur fehlt: {texture}")
-    earth = add_sphere("Earth", 1.0, 256, 128)
-    mesh = earth.data
-    # Write the UVs explicitly so that lon 0 (+X) is the image centre, whatever the primitive does.
-    uv = mesh.uv_layers.active.data
-    for poly in mesh.polygons:
-        face_u = np.arctan2(poly.center.y, poly.center.x) / (2 * np.pi) + 0.5
-        for loop in poly.loop_indices:
-            co = mesh.vertices[mesh.loops[loop].vertex_index].co
-            if abs(co.z) > 0.99999:
-                u = face_u
-            else:
-                u = np.arctan2(co.y, co.x) / (2 * np.pi) + 0.5
-                u += round(face_u - u)  # same side of the date line as the face
-            uv[loop].uv = (u, np.arcsin(np.clip(co.z, -1, 1)) / np.pi + 0.5)
+def texture_color(nodes, links, file: str):
+    """Colour output of an image with bilinear filtering.
 
-    material, nodes, links, output = new_material("Earth")
-    image = nodes.new("ShaderNodeTexImage")
-    image.image = bpy.data.images.load(texture)
-    image.interpolation = "Cubic"
-    log(f"TEXTURE {texture} {tuple(image.image.size)}")
+    EEVEE's own linear filter reads from mipmaps, which blurs the earth visibly. The many samples per pixel already
+    prevent flicker, so this blends the four nearest texture pixels at full resolution instead.
+    """
+    def vector(operation: str, a, b=None):
+        node = nodes.new("ShaderNodeVectorMath")
+        node.operation = operation
+        for socket, value in zip(node.inputs, (a, b)):
+            if isinstance(value, tuple):
+                socket.default_value = value
+            elif value is not None:
+                links.new(value, socket)
+        return node.outputs["Vector"]
+
+    def mix(factor, a, b):
+        node = nodes.new("ShaderNodeMix")
+        node.data_type = "RGBA"
+        for name, value in (("Factor_Float", factor), ("A_Color", a), ("B_Color", b)):
+            links.new(value, next(socket for socket in node.inputs if socket.identifier == name))
+        return next(socket for socket in node.outputs if socket.identifier == "Result_Color")
+
+    image = bpy.data.images.load(file)
+    size = (*image.size, 1)
+    position = vector("SUBTRACT", vector("MULTIPLY", nodes.new("ShaderNodeTexCoord").outputs["UV"], size), (0.5, 0.5, 0))
+    corner = vector("FLOOR", position)
+    split = nodes.new("ShaderNodeSeparateXYZ")
+    links.new(vector("FRACTION", position), split.inputs[0])
+
+    def texel(x: int, y: int):
+        node = nodes.new("ShaderNodeTexImage")
+        node.image, node.interpolation, node.extension = image, "Closest", "EXTEND"
+        links.new(vector("DIVIDE", vector("ADD", corner, (x + 0.5, y + 0.5, 0)), size), node.inputs["Vector"])
+        return node.outputs["Color"]
+
+    rows = [mix(split.outputs["X"], texel(0, y), texel(1, y)) for y in (0, 1)]
+    return mix(split.outputs["Y"], *rows)
+
+
+def earth_material(name: str, file: str) -> bpy.types.Material:
+    material, nodes, links, output = new_material(name)
+    color = texture_color(nodes, links, file)
     diffuse = nodes.new("ShaderNodeBsdfDiffuse")
     fill = nodes.new("ShaderNodeEmission")  # keeps the far side of long routes readable
     fill.inputs["Strength"].default_value = 0.3
     add = nodes.new("ShaderNodeAddShader")
-    links.new(image.outputs["Color"], diffuse.inputs["Color"])
-    links.new(image.outputs["Color"], fill.inputs["Color"])
+    links.new(color, diffuse.inputs["Color"])
+    links.new(color, fill.inputs["Color"])
     links.new(diffuse.outputs[0], add.inputs[0])
     links.new(fill.outputs[0], add.inputs[1])
     links.new(add.outputs[0], output.inputs["Surface"])
-    mesh.materials.append(material)
+    return material
+
+
+def add_earth(earth: dict) -> None:
+    """Sphere with one material per texture tile (see app/texture.py) and a coarse one for all unseen parts.
+
+    lon 0 is +X, lon 90 E is +Y, the north pole is +Z.
+    """
+    cols, rows, gutter = earth["cols"], earth["rows"], earth["gutter"]
+    n, m = cols * EARTH_QUADS, rows * EARTH_QUADS
+    lat = np.linspace(np.pi / 2, -np.pi / 2, m + 1)[:, None]
+    lon = np.linspace(-np.pi, np.pi, n + 1)[None, :-1]
+    vertices = np.stack([np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat) * np.ones_like(lon)], axis=-1)
+    i, j = (axis.ravel()[:, None] for axis in np.meshgrid(np.arange(m), np.arange(n), indexing="ij"))
+    down, right = np.array([[1, 1, 0, 0]]), np.array([[0, 1, 1, 0]])  # counterclockwise from outside
+    faces = (i + down) * n + (j + right) % n
+
+    mesh = bpy.data.meshes.new("Earth")
+    mesh.from_pydata(vertices.reshape(-1, 3).tolist(), [], faces.tolist())
+    mesh.materials.append(earth_material("Earth", earth["base"]))
+    slots = np.zeros((rows, cols), int)
+    sizes = np.ones((rows, cols, 2))
+    for slot, tile in enumerate(earth["tiles"], start=1):
+        mesh.materials.append(earth_material(f"Earth {tile['row']} {tile['col']}", tile["file"]))
+        slots[tile["row"], tile["col"]] = slot
+        sizes[tile["row"], tile["col"]] = tile["size"]
+    row, col = i // EARTH_QUADS, j // EARTH_QUADS
+    slot, width, height = slots[row, col], sizes[row, col, 0], sizes[row, col, 1]
+    u = np.where(slot > 0, (gutter + (j % EARTH_QUADS + right) / EARTH_QUADS * width) / (width + 2 * gutter), (j + right) / n)
+    v = np.where(slot > 0, (gutter + (i % EARTH_QUADS + down) / EARTH_QUADS * height) / (height + 2 * gutter), (i + down) / m)
+    mesh.polygons.foreach_set("material_index", slot.ravel())
+    mesh.polygons.foreach_set("use_smooth", np.ones(len(faces), bool))
+    mesh.uv_layers.new().uv.foreach_set("vector", np.stack([u, 1 - v], axis=-1).ravel())
+    mesh.update()
+    add_object("Earth", mesh)
 
 
 def add_atmosphere() -> None:
@@ -430,7 +485,7 @@ def main() -> None:
     setup_engine(scene, job)
     setup_output(scene, job)
     add_sky(scene, job["stars"])
-    add_earth(job["texture"])
+    add_earth(job["earth"])
     add_atmosphere()
     animate(job, points, progress, add_route(points), add_plane())
 

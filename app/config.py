@@ -58,7 +58,7 @@ class Settings:
     height: int = _env("HEIGHT", "1080", int)
     fps: int = _env("FPS", "30", int)
     cycles_samples: int = _env("CYCLES_SAMPLES", "48", int)
-    texture_res: str = _env("TEXTURE_RES", "32k", str.lower)
+    earth_vram_mb: int = _env("EARTH_VRAM_MB", "3500", int)
 
     duration_exp: float = _env("DURATION_EXP", "0.5", float)
     min_s: float = _env("MIN_S", "4", float)
@@ -68,16 +68,16 @@ class Settings:
     alt_exaggeration: float = _env("ALT_EXAGGERATION", "40", float)
 
     def __post_init__(self) -> None:
-        for name, allowed in (("render_engine", ("eevee", "cycles")), ("texture_res", ("8k", "16k", "32k")),
-                              ("gpu_backend", ("", "opengl", "vulkan"))):
+        for name, allowed in (("render_engine", ("eevee", "cycles")), ("gpu_backend", ("", "opengl", "vulkan"))):
             if getattr(self, name) not in allowed:
                 raise ValueError(f"{name.upper()} must be one of {allowed}, got {getattr(self, name)!r}")
         check_size(self.width, self.height)
         check_fps(self.fps)
 
     @property
-    def texture_path(self) -> Path:
-        return self.assets_dir / f"earth_{self.texture_res}.jpg"
+    def earth_path(self) -> Path:
+        """Folder with the original NASA files; base.png is written last."""
+        return self.assets_dir / "earth"
 
     @property
     def stars_path(self) -> Path:

@@ -14,7 +14,7 @@ Flugroute, Flugzeug folgt der Route, einfache Kamerafahrt.
 - Blender: **5.2 LTS** (Support bis Juli 2028), 4.5 LTS als Fallback. 5.3 ist neuer, aber keine LTS. Version als Build-Arg (Default
   `5.2.6`, neueste am 1.1.2027), nicht hart verdrahten.
 - Budget: nur **ein** Render-Job gleichzeitig, ffmpeg erst nach dem Rendern. Die 8 GB VRAM dürfen voll genutzt werden
-  (4K mit 32K-Textur: etwa 7 GB).
+  (Langstrecke in 4K: etwa 6,5 GB).
 - Start: `docker compose up --build` → Web-UI auf `http://<vm-ip>:8000`
 
 ## Architektur
@@ -45,13 +45,14 @@ Browser ◀─download── /jobs/{id}/video.mp4
 │   ├── main.py          # FastAPI: Upload-Seite, Job-API, Download
 │   ├── parse.py         # FR24 CSV + KML Parser
 │   ├── prep.py          # Glättung, Resampling, Kugelkoordinaten, Dauerberechnung
+│   ├── texture.py       # Erdtextur pro Job aus den NASA-Dateien zuschneiden
 │   ├── jobs.py          # Queue, Worker, Blender/ffmpeg-Aufrufe
 │   └── static/index.html
 ├── render/
 │   └── scene.py         # bpy-Skript: Szene bauen, animieren, Frames rendern
 ├── scripts/
 │   ├── check_host.sh    # schon vorhanden: prüft VM, GPU, Docker
-│   ├── fetch_texture.py # Blue Marble laden + auf Zielauflösung skalieren
+│   ├── fetch_texture.py # Blue Marble und Sternkarte laden
 │   └── gpu_check.sh     # nvidia-smi + Blender-GPU-Test im Container
 ├── samples/             # Test-CSV (FRA–SIN, CGN–PMI)
 └── tests/               # pytest für parse/prep (ohne Blender)
@@ -91,8 +92,8 @@ Timestamp,UTC,Callsign,Position,Altitude,Speed,Direction
 
 - Aufruf: `blender -b --factory-startup --python render/scene.py -- /data/jobs/<id>/job.json`
 - Alles im Skript erzeugen (kein .blend-Template nötig).
-- **Erde:** UV-Sphere (segments 128, rings 64, smooth shading), Material mit Equirectangular-Textur aus `/assets/earth_8k.jpg`.
-  Achtung Mapping: Blenders UV-Sphere-UVs passen zu Equirectangular; Längengrad-Offset prüfen (lon=0 muss bei Greenwich liegen)
+- **Erde:** Kugel mit einem Material pro Texturkachel (`job["earth"]`, siehe „Textur“), smooth shading. Keine Mipmaps verwenden, die machen die
+  Erde sichtbar weicher. Achtung Mapping: Längengrad-Offset prüfen (lon=0 muss bei Greenwich liegen)
   und mit einem Testpunkt (z. B. FRA 50.04 N, 8.56 E) verifizieren. Optional leichte Atmosphäre (zweite Kugel r=1.015, Fresnel-Emission blau).
 - **Licht:** Sun-Lamp, grob aus Richtung der Kamera versetzt, damit die Route im Hellen liegt. Welt: NASA-Sternkarte
   (Deep Star Maps 2020), nur für die Kamera sichtbar.
@@ -130,16 +131,13 @@ Timestamp,UTC,Callsign,Position,Altitude,Speed,Direction
 
 ## Textur
 
-- Quelle: NASA Blue Marble Next Generation mit Topografie und Bathymetrie, 21600×10800, Dezember. Kandidaten in dieser Reihenfolge:
-  1. `https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-topography-bathymetry/december/world.topo.bathy.200412.3x21600x10800.jpg`
-  2. derselbe Pfad mit `july/world.topo.bathy.200407.3x21600x10800.jpg`
-  3. derselbe Pfad mit `december/world.topo.bathy.200412.3x5400x2700.jpg` (nur Notlösung, geringe Auflösung)
+- Quelle: NASA Blue Marble Next Generation mit Topografie und Bathymetrie, Dezember (Ersatz: Juli), 8 Dateien mit je 21600×21600:
+  `https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-topography-bathymetry/december/world.topo.bathy.200412.3x21600x21600.{A1–D2}.jpg`
 - Übersichtsseite: https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-topography-bathymetry
   Die alten Links auf `eoimages.gsfc.nasa.gov` haben beim Test am 1.1.2027 nicht geantwortet.
-- `fetch_texture.py` probiert die Liste nacheinander und prüft, dass wirklich ein Bild ankommt. Hinweis im README, wie man die Datei
-  manuell in `./assets/` legt. Pillow: `Image.MAX_IMAGE_PIXELS` hochsetzen, 21600×10800 liegt über dem Standardlimit.
-- Default **32768×16384** (`TEXTURE_RES=32k`), zusammengesetzt aus den 8 Kacheln `…3x21600x21600.{A1–D2}.jpg` im selben Pfad.
-  `16k` und `8k` entstehen aus den Kandidaten oben.
+- `fetch_texture.py` legt die Originale unverändert in `./assets/earth/` ab. Hinweis im README, wie man das manuell macht.
+- `app/texture.py` schneidet pro Job nur die sichtbaren Kacheln (15°) zu: mindestens 2 Texturpixel pro Videopixel, sonst exakte Kopie der
+  Vorlage. Kein zweites JPEG, kein Qualitätsverlust. Obergrenze `EARTH_VRAM_MB` (Default 3500).
 - Textur **nicht ins Image backen**, sondern beim ersten Start in ein Volume `./assets` laden (Image bleibt klein, Download einmalig).
 - Credit „NASA Visible Earth / Blue Marble“ im Frontend-Footer.
 

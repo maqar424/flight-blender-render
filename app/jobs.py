@@ -18,6 +18,7 @@ from pathlib import Path
 from .config import Settings
 from .parse import FlightInfo, ParseError, parse_file, parse_kml_info
 from .prep import prepare, same_flight
+from .texture import build
 
 ROOT = Path(__file__).resolve().parent.parent
 FRAME_RE = re.compile(r"^FRAME (\d+)/(\d+)")
@@ -84,8 +85,14 @@ class JobManager:
                 continue
             self.jobs[job.id] = job
             if job.state not in ("done", "error"):
-                shutil.rmtree(file.parent / "frames", ignore_errors=True)
+                self._clean(file.parent)
                 self._update(job, state="error", message="Abgebrochen, weil der Server neu gestartet wurde.")
+
+    @staticmethod
+    def _clean(folder: Path) -> None:
+        """Remove the large intermediate files."""
+        for name in ("frames", "earth"):
+            shutil.rmtree(folder / name, ignore_errors=True)
 
     def _update(self, job: Job, **changes) -> None:
         for name, value in changes.items():
@@ -116,7 +123,7 @@ class JobManager:
             with log.open("a") as out:
                 out.write(f"ERROR {type(exc).__name__}: {exc}\n")
             tail = "\n".join(log.read_text(errors="replace").splitlines()[-LOG_TAIL:])
-            shutil.rmtree(self.folder(job.id) / "frames", ignore_errors=True)
+            self._clean(self.folder(job.id))
             self._update(job, state="error", log_tail="" if isinstance(exc, ParseError) else tail,
                          message=str(exc) if known else f"Interner Fehler: {exc}")
         except OSError:  # e.g. disk full; the worker has to survive
@@ -138,17 +145,20 @@ class JobManager:
 
         started = time.monotonic()
         with (folder / "log.txt").open("a") as log:
-            self._update(job, state="rendering", message="Blender startet")
+            self._update(job, state="rendering", message="Texturen werden geprüft")
             self._ensure_texture(log)
+            self._update(job, message="Erdtextur wird zugeschnitten")
+            log.write(build(folder / "job.json", self.cfg.earth_path, self.cfg.earth_vram_mb) + "\n")
+            self._update(job, message="Blender startet")
             self._render(job, folder, log)
             self._update(job, state="encoding", progress=0.97, message="Video wird kodiert")
             self._encode(folder, spec, log)
             log.write(f"TOTAL {time.monotonic() - started:.1f} s\n")
-        shutil.rmtree(folder / "frames")
+        self._clean(folder)
         self._update(job, state="done", progress=1.0, message="Fertig")
 
     def _ensure_texture(self, log) -> None:
-        if self.cfg.texture_path.is_file() and self.cfg.stars_path.is_file():
+        if (self.cfg.earth_path / "base.png").is_file() and self.cfg.stars_path.is_file():
             return
         code = self._stream([sys.executable, str(ROOT / "scripts" / "fetch_texture.py")], log)[0]
         if code != 0:
@@ -180,7 +190,7 @@ class JobManager:
             "-vf", f"tpad=start_mode=clone:start_duration={spec['start_hold_s']}:"
                    f"stop_mode=clone:stop_duration={spec['hold_s']},"
                    "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
-            "-c:v", "libx264", "-crf", "20", "-preset", "medium",
+            "-c:v", "libx264", "-crf", "17", "-preset", "medium",
             "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
             "-metadata", f"title={spec['title']}", "-movflags", "+faststart", str(part)], log)
         if code != 0:
