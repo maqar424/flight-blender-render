@@ -7,7 +7,7 @@ import numpy as np
 from scipy.signal import savgol_filter
 
 from .config import Settings
-from .parse import ParseError, Track, haversine_km
+from .parse import FlightInfo, ParseError, Track, haversine_km
 
 EARTH_RADIUS_M = 6_371_000
 REFERENCE_KM = 10_260  # FRA-SIN, renders as 10 s
@@ -15,6 +15,7 @@ MAX_JUMP_KM, JUMP_WINDOW_S = 50, 60
 MIN_ROUTE_KM = 5
 POINTS = 1000
 PREVIEW_SIDE = 1280
+SAME_FLIGHT_KM, SAME_FLIGHT_S = 20, 600
 
 
 def clean(track: Track) -> Track:
@@ -42,6 +43,14 @@ def clean(track: Track) -> Track:
     if len(keep) < 2:
         raise ParseError("Nach der Bereinigung bleiben weniger als zwei gültige Positionen übrig.")
     return track.select(np.array(keep))
+
+
+def same_flight(a: Track, b: Track) -> bool:
+    """Two exports of one flight start and end at the same places, and start at the same time if both know it."""
+    a, b = clean(a), clean(b)
+    ends_match = all(haversine_km(a.lat[i], a.lon[i], b.lat[i], b.lon[i]) < SAME_FLIGHT_KM for i in (0, -1))
+    have_time = min(a.t[0], b.t[0]) > 1e8  # files without timestamps count from 0
+    return ends_match and (not have_time or abs(a.t[0] - b.t[0]) < SAME_FLIGHT_S)
 
 
 def to_unit(lat_deg, lon_deg) -> np.ndarray:
@@ -117,7 +126,7 @@ def output_size(width: int, height: int, preview: bool) -> tuple[int, int]:
 
 
 def prepare(track: Track, cfg: Settings, title: str = "", preview: bool = False,
-            size: tuple[int, int] | None = None) -> dict[str, Any]:
+            size: tuple[int, int] | None = None, info: FlightInfo = FlightInfo()) -> dict[str, Any]:
     track = clean(track)
     dist = route_km(track)
     if dist < MIN_ROUTE_KM:
@@ -140,6 +149,7 @@ def prepare(track: Track, cfg: Settings, title: str = "", preview: bool = False,
         "cycles_samples": min(16, cfg.cycles_samples) if preview else cfg.cycles_samples,
         "eevee_samples": 16 if preview else 32,
         "texture": str(cfg.texture_path),
+        "labels": [] if not info.origin else [info.origin, info.destination],
         "points": build_path(track, cfg.alt_exaggeration).round(7).tolist(),
         "progress": ease(frames).round(6).tolist(),
     }

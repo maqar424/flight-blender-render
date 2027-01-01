@@ -51,7 +51,7 @@ def config() -> dict:
 
 
 @app.post("/jobs", status_code=202)
-def create_job(file: UploadFile = File(), title: str = Form("", max_length=100),
+def create_job(file: list[UploadFile] = File(), title: str = Form("", max_length=100),
                quality: Literal["preview", "full"] = Form("full"),
                width: int | None = Form(None), height: int | None = Form(None)) -> dict:
     if (width is None) != (height is None):
@@ -61,15 +61,18 @@ def create_job(file: UploadFile = File(), title: str = Form("", max_length=100),
         check_size(*size)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
-    filename = Path(file.filename or "").name
-    if Path(filename).suffix.lower() not in (".csv", ".kml"):
+    names = [Path(upload.filename or "").name for upload in file]
+    types = [Path(name).suffix.lower() for name in names]
+    if not set(types) <= {".csv", ".kml"}:
         raise HTTPException(415, "Nur CSV- und KML-Dateien werden unterstützt.")
+    if len(set(types)) < len(types):
+        raise HTTPException(422, "Bitte höchstens eine CSV- und eine KML-Datei auswählen.")
     limit = cfg.max_upload_mb * 1024 * 1024
-    data = file.file.read(limit + 1)
-    if len(data) > limit:
-        raise HTTPException(413, f"Die Datei ist größer als {cfg.max_upload_mb} MB.")
+    files = {name: upload.file.read(limit + 1) for name, upload in zip(names, file)}
+    if any(len(data) > limit for data in files.values()):
+        raise HTTPException(413, f"Eine Datei darf höchstens {cfg.max_upload_mb} MB groß sein.")
     clean_title = "".join(c for c in title if c.isprintable()).strip()
-    return status(manager.create(filename, data, clean_title, quality == "preview", size))
+    return status(manager.create(files, clean_title, quality == "preview", size))
 
 
 @app.get("/jobs/{job_id}")

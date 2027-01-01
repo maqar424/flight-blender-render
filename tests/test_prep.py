@@ -5,8 +5,9 @@ import numpy as np
 import pytest
 
 from app.config import Settings, check_size
-from app.parse import ParseError, Track, parse_file
-from app.prep import build_path, clean, ease, prepare, to_unit
+from app.parse import ParseError, Track, parse_file, parse_kml, parse_kml_info
+from app.prep import build_path, clean, ease, prepare, same_flight, to_unit
+from kml import fr24_kml
 
 SAMPLES = Path(__file__).parent.parent / "samples"
 
@@ -110,3 +111,18 @@ def test_env_example_in_sync(monkeypatch):
         if "=" in line and not line.startswith("#"):
             monkeypatch.setenv(*line.split("=", 1))
     assert Settings() == default
+
+
+def test_same_flight():
+    csv, kml = load("cgn-pmi.csv"), load("cgn-pmi.kml")
+    assert same_flight(csv, kml)
+    assert not same_flight(load("fra-sin.csv"), kml)
+    assert not same_flight(parse_kml(fr24_kml()), parse_kml(fr24_kml(start=5)))  # same route, other time
+    no_time = Track(csv.t - csv.t[0], csv.lat, csv.lon, csv.alt_m)
+    assert same_flight(no_time, kml)
+
+
+def test_labels():
+    data = fr24_kml()
+    assert prepare(parse_kml(data), Settings(), info=parse_kml_info(data))["labels"] == ["FRA", "DFW"]
+    assert prepare(parse_kml(data), Settings())["labels"] == []

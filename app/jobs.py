@@ -16,8 +16,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from .config import Settings
-from .parse import ParseError, parse_file
-from .prep import prepare
+from .parse import FlightInfo, ParseError, parse_file, parse_kml_info
+from .prep import prepare, same_flight
 
 ROOT = Path(__file__).resolve().parent.parent
 FRAME_RE = re.compile(r"^FRAME (\d+)/(\d+)")
@@ -58,13 +58,16 @@ class JobManager:
     def folder(self, job_id: str) -> Path:
         return self.root / job_id
 
-    def create(self, filename: str, data: bytes, title: str, preview: bool,
-               size: tuple[int, int]) -> Job:
+    def create(self, files: dict[str, bytes], title: str, preview: bool, size: tuple[int, int]) -> Job:
+        """files: name -> content, at most one per type."""
+        # The KML holds everything the CSV does and more, so it represents the job.
+        filename = max(files, key=lambda name: name.lower().endswith(".kml"))
         job = Job(id=str(uuid.uuid4()), filename=filename, title=title, preview=preview,
                   width=size[0], height=size[1])
         folder = self.folder(job.id)
         folder.mkdir()
-        (folder / f"upload{Path(filename).suffix.lower()}").write_bytes(data)
+        for name, data in files.items():
+            (folder / f"upload{Path(name).suffix.lower()}").write_bytes(data)
         self.jobs[job.id] = job
         self._update(job)
         self.queue.put(job)
@@ -120,9 +123,15 @@ class JobManager:
     def _run(self, job: Job) -> None:
         folder = self.folder(job.id)
         self._update(job, state="parsing", message="Flugdaten werden gelesen")
-        upload = next(folder.glob("upload.*"))
-        spec = prepare(parse_file(upload.name, upload.read_bytes()), self.cfg, job.title, job.preview,
-                       (job.width, job.height))
+        uploads = {file.suffix: file.read_bytes() for file in folder.glob("upload.*")}
+        tracks = {suffix: parse_file(f"upload{suffix}", data) for suffix, data in uploads.items()}
+        if len(tracks) == 2 and not same_flight(*tracks.values()):
+            raise ParseError("Die CSV- und die KML-Datei gehören nicht zum selben Flug.")
+        info = parse_kml_info(uploads[".kml"]) if ".kml" in uploads else FlightInfo()
+        if not job.title:
+            self._update(job, title=info.title)
+        spec = prepare(tracks.get(".kml") or tracks[".csv"], self.cfg, job.title, job.preview,
+                       (job.width, job.height), info)
         (folder / "job.json").write_text(json.dumps(spec))
 
         started = time.monotonic()

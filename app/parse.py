@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -31,6 +32,19 @@ class Track:
 
     def select(self, index: np.ndarray) -> "Track":
         return Track(self.t[index], self.lat[index], self.lon[index], self.alt_m[index])
+
+
+@dataclass
+class FlightInfo:
+    """What the header of an FR24 KML says about the flight; empty strings if unknown."""
+    flight: str = ""
+    origin: str = ""       # IATA code
+    destination: str = ""
+
+    @property
+    def title(self) -> str:
+        route = f"{self.origin}–{self.destination}" if self.origin else ""
+        return " ".join(part for part in (self.flight, route) if part)
 
 
 def haversine_km(lat1, lon1, lat2, lon2):
@@ -100,12 +114,27 @@ def _coords(text: str | None, separator: str | None) -> tuple[float, float, floa
     return parts[1], parts[0], parts[2] if len(parts) > 2 else 0.0
 
 
-def parse_kml(data: bytes) -> Track:
+def _kml_root(data: bytes) -> etree._Element:
     parser = etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False, huge_tree=False)
     try:
-        root = etree.fromstring(data, parser)
+        return etree.fromstring(data, parser)
     except etree.XMLSyntaxError as exc:
         raise ParseError(f"Die KML-Datei ist kein gültiges XML: {exc}") from exc
+
+
+def parse_kml_info(data: bytes) -> FlightInfo:
+    """Flight number and airports, e.g. from the name 'AA71/AAL71' and an HTML description with two <h3>."""
+    document = _kml_root(data).find("{*}Document")
+    if document is None:
+        return FlightInfo()
+    names = (document.findtext("{*}name") or "").split("/")
+    flight = next((name for name in names if re.fullmatch(r"[A-Z0-9]{2,8}", name)), "")
+    airports = re.findall(r"<h3[^>]*>\s*([A-Z]{3})\s*</h3>", document.findtext("{*}description") or "")
+    return FlightInfo(flight, *(airports if len(airports) == 2 else ()))
+
+
+def parse_kml(data: bytes) -> Track:
+    root = _kml_root(data)
 
     def every(node, name: str):
         return node.iter(f"{{*}}{name}")

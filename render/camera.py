@@ -7,6 +7,11 @@ import numpy as np
 
 FOV = np.radians(40)  # along the longer image side
 MAX_DIST = 20.0
+# Airport labels have a fixed size on screen: height relative to the shorter image side, distance between
+# point and label relative to the longer one, because the plane sits on the point and scales with it.
+LABEL_HEIGHT = 0.055
+LABEL_GAP = 0.036
+LABEL_ASPECT = 2.3
 
 
 @dataclass
@@ -73,7 +78,31 @@ def fit_distance(points: np.ndarray, target: np.ndarray, tilt: float, up: np.nda
     return float(1 / np.sin(np.arctan(margin * min(half_extent(aspect)))) - 1)
 
 
-def camera_path(points: np.ndarray, progress: np.ndarray, aspect: float) -> list[View]:
+def label_boxes(view: View, points: np.ndarray, aspect: float) -> tuple[np.ndarray, np.ndarray]:
+    """Offsets of both label centres from departure and destination, and the labels' half size, as in `project`.
+
+    Each label goes above or below its point, away from the route.
+    """
+    width, height = (1, 1 / aspect) if aspect >= 1 else (aspect, 1)
+    half = LABEL_HEIGHT * min(width, height) * np.array([LABEL_ASPECT / width, 1 / height])
+    distance = 2 * LABEL_GAP / height + half[1]
+
+    n = len(points) // 8 + 2
+    ends = project(view, points[[0, -1]], aspect)
+    nearby = np.array([project(view, part, aspect)[:, 1].mean() for part in (points[:n], points[-n:])])
+    sides = np.where(nearby >= ends[:, 1], -1, 1)
+    if sides[0] == sides[1] and np.all(np.abs(ends[0] - ends[1]) < 2.2 * half):  # would overlap
+        sides = np.array([1, -1]) if ends[0, 1] >= ends[1, 1] else np.array([-1, 1])
+    return np.stack([np.zeros(2), sides * distance], axis=-1), half
+
+
+def label_margin(aspect: float) -> float:
+    """Part of the image the route may fill so that labels at its ends are not cut off."""
+    ratio = max(aspect, 1 / aspect)
+    return min(0.8, 1 - 2 * (LABEL_GAP * ratio + LABEL_HEIGHT) - 0.03)
+
+
+def camera_path(points: np.ndarray, progress: np.ndarray, aspect: float, margin: float = 0.8) -> list[View]:
     """One view per frame: starts close above the departure, ends with the whole route in the frame."""
     units = points / np.linalg.norm(points, axis=1, keepdims=True)
     mean = units.mean(axis=0)
@@ -87,7 +116,7 @@ def camera_path(points: np.ndarray, progress: np.ndarray, aspect: float) -> list
             up = unit(normal) * (1 if normal[2] >= 0 else -1)
 
     tilt_start, tilt_end = np.radians(30), np.radians(8)
-    final = fit_distance(points, centre, tilt_end, up, aspect, 0.8)
+    final = fit_distance(points, centre, tilt_end, up, aspect, margin)
     start = float(np.clip(0.5 * final, 0.45, 1.0))
     start = min(start, final)
 

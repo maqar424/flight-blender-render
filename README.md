@@ -49,6 +49,14 @@ Alle Variablen sind optional. `.env.example` nach `.env` kopieren und anpassen, 
 
 Die Blender-Version ist ein Build-Arg: `BLENDER_VERSION=5.2.6 docker compose build`.
 
+## Flugdaten
+
+Flightradar24 exportiert jeden Flug als CSV und als KML. Die Route ist in beiden gleich, die **KML** enthält zusätzlich Flugnummer
+und Flughäfen. Daraus entstehen der Titel (z. B. „AA71 FRA–DFW“, falls keiner eingegeben ist) und die Labels an Start und Ziel.
+
+Die KML allein genügt. Man kann auch beide Dateien zusammen auswählen: Dann nimmt das Programm die KML und prüft, ob die CSV zum
+selben Flug gehört. Mit nur einer CSV entsteht das Video ohne Labels.
+
 ## Auflösung
 
 Im Formular gibt es Vorlagen für Querformat (Full HD, WQHD, 4K), Hochformat fürs Smartphone (1080×1920, 2160×3840) und
@@ -83,6 +91,7 @@ docker compose run --rm render /opt/blender/blender -b --factory-startup --pytho
 
 ## Annahmen
 
+- Die Labels stehen am ersten und letzten Punkt der Aufzeichnung. Beginnt sie erst in der Luft, liegen sie neben dem Flughafen.
 - Lücken in den Flugdaten werden entlang des Großkreises gefüllt.
 - Bei Rundflügen (Start ≈ Ziel) zählt für die Videolänge die Pfadlänge statt der Luftlinie.
 - Routen unter 5 km werden abgelehnt.
@@ -95,7 +104,7 @@ docker compose run --rm render /opt/blender/blender -b --factory-startup --pytho
 - Es läuft immer nur ein Job. Ein Neustart des Containers bricht laufende und wartende Jobs ab.
 - Bei Kurzstrecken ist die 8K-Textur sichtbar unscharf (ein Pixel entspricht etwa 5 km).
 - Routen über mehr als den halben Globus passen am Ende nicht ganz ins Bild.
-- Die Dateien in `samples/` sind synthetisch. Echte FR24-Exporte sind noch nicht getestet.
+- Die Dateien in `samples/` sind synthetisch.
 
 ## Credits
 

@@ -3,7 +3,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from app.parse import ParseError, parse_csv, parse_file, parse_kml
+from app.parse import ParseError, parse_csv, parse_file, parse_kml, parse_kml_info
+from kml import fr24_kml
 
 SAMPLES = Path(__file__).parent.parent / "samples"
 HEAD = b"Timestamp,UTC,Callsign,Position,Altitude,Speed,Direction\n"
@@ -66,3 +67,22 @@ def test_kml_external_entity_is_not_read(tmp_path):
             "</coordinates></LineString></kml>").encode()
     with pytest.raises(ParseError):
         parse_kml(data)
+
+
+def test_kml_flight_info():
+    info = parse_kml_info(fr24_kml())
+    assert (info.flight, info.origin, info.destination) == ("AA71", "FRA", "DFW")
+    assert info.title == "AA71 FRA–DFW"
+    assert len(parse_kml(fr24_kml())) == 3
+
+
+@pytest.mark.parametrize("name,airports,title", [
+    ("-/N92N", ("FRA", "CGN"), "N92N FRA–CGN"), ("", ("FRA", "CGN"), "FRA–CGN"),
+    ("AA71/AAL71", ("FRA",), "AA71"), ("&lt;b&gt;x", (), ""),
+])
+def test_kml_incomplete_flight_info(name, airports, title):
+    assert parse_kml_info(fr24_kml(name, airports)).title == title
+
+
+def test_kml_without_header_has_no_info():
+    assert parse_kml_info((SAMPLES / "cgn-pmi.kml").read_bytes()).title == ""
