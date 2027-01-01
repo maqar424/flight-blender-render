@@ -1,8 +1,10 @@
 import io
+import json
 from base64 import b64decode
 
 import numpy as np
 import pytest
+from fastapi import Request
 from PIL import Image
 
 from app import background
@@ -15,7 +17,7 @@ def opened(data: bytes) -> Image.Image:
 
 
 def test_fleet_fits_into_the_buffers():
-    fleet = background.planes()
+    fleet = json.loads(background.planes())
     assert len(fleet) == 5
     for plane in fleet:
         positions = np.frombuffer(b64decode(plane["positions"]), "<i2").reshape(-1, 3)
@@ -56,3 +58,18 @@ def test_live_picture(tmp_path):
     assert picture.getpixel((5, 5))[2] > 200
     manager._clean(manager.folder("a"))
     assert manager.live_picture("a") is None and not frames.exists()
+
+
+def test_browser_asks_for_changes(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    from app.main import revalidated
+
+    def ask(data: bytes, known: str = ""):
+        headers = [(b"if-none-match", known.encode())] if known else []
+        return revalidated(Request({"type": "http", "headers": headers}), data, "application/json")
+
+    first = ask(b"old")
+    assert first.status_code == 200 and first.headers["cache-control"] == "no-cache"
+    assert ask(b"old", first.headers["etag"]).status_code == 304
+    update = ask(b"new", first.headers["etag"])
+    assert update.status_code == 200 and update.body == b"new"

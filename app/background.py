@@ -5,6 +5,7 @@ Everything is made on the first request and stays in memory, so there are no ext
 from __future__ import annotations
 
 import io
+import json
 from base64 import b64encode
 from functools import lru_cache
 from pathlib import Path
@@ -54,8 +55,8 @@ def stars(path: Path) -> bytes:
 
 
 @lru_cache(maxsize=1)
-def planes() -> list[dict]:
-    """Per aircraft the little-endian buffers for WebGL: int16 positions, uint8 sRGB colours, uint16 triangles.
+def planes() -> bytes:
+    """JSON with one entry per aircraft: the little-endian buffers for WebGL: int16 positions, uint8 sRGB colours, uint16 triangles.
 
     Also the places of the lights and how often the strobes flash in a row, which is twice at Airbus.
     """
@@ -68,4 +69,4 @@ def planes() -> list[dict]:
         fleet.append({"positions": pack(vertices * 32767 / 1.1, "<i2"), "colors": pack(_encode(colors), "u1"),
                       "triangles": pack(quads[:, [0, 1, 2, 0, 2, 3]], "<u2"),
                       "lights": lights.round(4).tolist(), "flashes": 2 if model in AIRBUS else 1})
-    return fleet
+    return json.dumps(fleet).encode()

@@ -196,7 +196,7 @@ function planePlace([inclination, radius, period, direction, start], seconds) {
 }
 
 async function load(url) {
-  const response = await fetch(url);
+  const response = await fetch(url, {cache: "no-cache"});  // ask the server whether the copy is still current
   if (!response.ok) throw new Error(`${url}: ${response.status}`);
   return response;
 }

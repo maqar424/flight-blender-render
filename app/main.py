@@ -1,12 +1,13 @@
 """Web UI and job API."""
 from __future__ import annotations
 
+import hashlib
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
@@ -19,7 +20,7 @@ from .jobs import Job, JobManager
 cfg = Settings()
 manager = JobManager(cfg)
 STATIC = Path(__file__).parent / "static"
-ONE_DAY = {"Cache-Control": "max-age=86400"}
+NO_CACHE = {"Cache-Control": "no-cache"}  # keep a copy, but ask each time whether it is still current
 
 
 @asynccontextmanager
@@ -28,8 +29,15 @@ async def lifespan(_: FastAPI):
     yield
 
 
+class Static(StaticFiles):
+    def file_response(self, *args, **kwargs) -> Response:
+        response = super().file_response(*args, **kwargs)
+        response.headers.update(NO_CACHE)
+        return response
+
+
 app = FastAPI(title="Flight Render", lifespan=lifespan)
-app.mount("/static", StaticFiles(directory=STATIC))
+app.mount("/static", Static(directory=STATIC))
 
 
 def get_job(job_id: UUID) -> Job:
@@ -37,6 +45,14 @@ def get_job(job_id: UUID) -> Job:
     if job is None:
         raise HTTPException(404, "Job nicht gefunden.")
     return job
+
+
+def revalidated(request: Request, data: bytes, media_type: str) -> Response:
+    """Without this, an update of the app would mix new scripts with old data from the browser cache."""
+    headers = {**NO_CACHE, "ETag": f'"{hashlib.sha256(data).hexdigest()[:32]}"'}
+    if request.headers.get("if-none-match") == headers["ETag"]:
+        return Response(status_code=304, headers=headers)
+    return Response(data, media_type=media_type, headers=headers)
 
 
 def status(job: Job) -> dict:
@@ -50,7 +66,7 @@ def status(job: Job) -> dict:
 
 @app.get("/", include_in_schema=False)
 def index() -> FileResponse:
-    return FileResponse(STATIC / "index.html")
+    return FileResponse(STATIC / "index.html", headers=NO_CACHE)
 
 
 @app.get("/config")
@@ -59,19 +75,18 @@ def config() -> dict:
 
 
 @app.get("/background/{name}.jpg")
-def background_picture(name: Literal["earth", "stars"]) -> Response:
+def background_picture(name: Literal["earth", "stars"], request: Request) -> Response:
     try:
         picture = (background.earth(cfg.earth_path / "base.png") if name == "earth"
                    else background.stars(cfg.stars_path))
     except FileNotFoundError as exc:
         raise HTTPException(404, "Die Textur ist noch nicht geladen.") from exc
-    return Response(picture, media_type="image/jpeg", headers=ONE_DAY)
+    return revalidated(request, picture, "image/jpeg")
 
 
 @app.get("/background/planes")
-def background_planes(response: Response) -> list[dict]:
-    response.headers.update(ONE_DAY)
-    return background.planes()
+def background_planes(request: Request) -> Response:
+    return revalidated(request, background.planes(), "application/json")
 
 
 @app.post("/jobs", status_code=202)
