@@ -27,7 +27,10 @@ def make(lat, lon, t=None, alt=None) -> Track:
 def test_sample_duration(name, seconds):
     job = prepare(load(name), Settings())
     assert job["duration_s"] == pytest.approx(seconds, abs=0.2)
-    assert job["frames"] == len(job["progress"]) == round(job["duration_s"] * 30)
+    assert job["frames"] == len(job["progress"]) == round(job["duration_s"] * 30) + 30 + 120
+    assert (job["intro_frames"], job["outro_frames"]) == (30, 120)
+    progress = np.array(job["progress"])
+    assert (progress[:31] == 0).all() and (progress[-121:] == 1).all() and (np.diff(progress[32:-123]) > 0).all()
     json.dumps(job, allow_nan=False)
 
 
@@ -110,7 +113,7 @@ def test_invalid_sizes(size):
 def test_fps(fps, preview, expected):
     job = prepare(load("fra-sin.csv"), Settings(), preview=preview, fps=fps)
     assert job["fps"] == expected
-    assert job["frames"] == len(job["progress"]) == round(job["duration_s"] * expected)
+    assert job["frames"] == len(job["progress"]) == round(job["duration_s"] * expected) + expected + 4 * expected
 
 
 @pytest.mark.parametrize("fps", [0, -30, 121])

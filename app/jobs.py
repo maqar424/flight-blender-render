@@ -189,8 +189,7 @@ class JobManager:
         code, _ = self._stream([
             self.cfg.ffmpeg_bin, "-y", "-hide_banner", "-nostats", "-framerate", str(spec["fps"]),
             "-i", str(folder / "frames" / "%04d.png"),
-            "-vf", f"tpad=start_mode=clone:start_duration={spec['start_hold_s']}:"
-                   f"stop_mode=clone:stop_duration={spec['hold_s']},"
+            "-vf", f"tpad=stop_mode=clone:stop_duration={spec['hold_s']},"
                    "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
             "-c:v", "libx264", "-crf", "17", "-preset", "medium",
             "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",

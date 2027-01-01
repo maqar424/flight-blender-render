@@ -46,7 +46,9 @@ Alle Variablen sind optional. `.env.example` nach `.env` kopieren und anpassen, 
 | `CYCLES_SAMPLES` | 48 | Samples pro Pixel, nur Cycles |
 | `EARTH_VRAM_MB` | 3500 | Grafikspeicher für die Erdtextur, siehe „Erdtextur“ |
 | `DURATION_EXP`, `MIN_S`, `MAX_S` | 0.5, 4, 15 | Videolänge: `10 * (km / 10260) ^ EXP`, begrenzt auf MIN bis MAX |
-| `START_HOLD_S`, `HOLD_S` | 1, 1 | Standbild am Anfang und am Ende in Sekunden |
+| `START_HOLD_S` | 1 | Kamerafahrt vor dem Start in Sekunden, das Flugzeug steht noch |
+| `ZOOM_OUT_S` | 4 | Zoom auf den ganzen Globus nach der Landung in Sekunden |
+| `HOLD_S` | 0.5 | Standbild am Ende in Sekunden |
 | `ALT_EXAGGERATION` | 20 | Überhöhung der Flughöhe (auf kurzen Strecken weniger) |
 
 Die Blender-Version ist ein Build-Arg: `BLENDER_VERSION=5.2.6 docker compose build`.

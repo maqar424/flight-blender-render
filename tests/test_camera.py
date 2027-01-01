@@ -11,7 +11,7 @@ from app.prep import prepare
 ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT / "render"))
 from camera import (  # noqa: E402
-    camera_path, facing, pin_boxes, pin_corners, pin_width, place_pins, project, visible)
+    camera_path, facing, pin_boxes, pin_corners, pin_width, place_pins, project, unit, visible)
 
 ASPECTS = [16 / 9, 9 / 16, 1, 4, 1 / 4]
 
@@ -90,10 +90,47 @@ def test_round_trip_has_one_pin():
     assert len(place_pins(views, points, positions, 1, (0.2,))) == 1
 
 
+@pytest.mark.parametrize("backwards", [False, True])
 @pytest.mark.parametrize("name", ["fra-sin", "cgn-pmi", "pacific"])
-def test_departure_plate_is_never_seen_edge_on(name):
-    views, points, positions = flight(name, 16 / 9, (0.2, 0.2))
+def test_departure_plate_is_never_seen_edge_on(name, backwards):
+    points = np.array(prepare(CASES[name](), Settings())["points"])[::-1 if backwards else 1]
+    progress = np.pad(np.linspace(0, 1, 150), (30, 0))
+    positions = np.stack([np.interp(progress * (len(points) - 1), np.arange(len(points)), points[:, k]) for k in range(3)], 1)
+    views = camera_path(points, progress, 16 / 9, (0.2, 0.2), 30)
     pin = place_pins(views, points, positions, 16 / 9, (0.2, 0.2))[0]
     shown = [view for view in views if visible(view, 1.0001 * pin.foot[None])[0]
              and np.abs(project(view, pin.foot, 16 / 9)).max() < 1]
     assert min(abs(facing(view, [pin])[0]) for view in shown) > 0.3
+
+
+@pytest.mark.parametrize("pins", [(), (0.2, 0.2)])
+@pytest.mark.parametrize("aspect", [16 / 9, 9 / 16])
+@pytest.mark.parametrize("name", CASES)
+def test_camera_moves_before_departure_and_zooms_out_after_arrival(name, aspect, pins):
+    job = prepare(CASES[name](), Settings())
+    points, intro, outro = np.array(job["points"]), job["intro_frames"], job["outro_frames"]
+    views = camera_path(points, np.array(job["progress"]), aspect, pins, intro, outro)
+    assert len(views) == job["frames"]
+    move = np.array([np.linalg.norm(b.position - a.position) / a.dist for a, b in zip(views, views[1:])])
+    turn = [np.degrees(np.arccos(np.clip([a.up @ b.up, a.forward @ b.forward], -1, 1))).max() for a, b in zip(views, views[1:])]
+    assert move[:intro].min() > 0.005  # no frame stands still
+    assert move.max() < 0.06 and max(turn) < 4  # no jumps, also not between the three parts
+    for view in views[:intro]:
+        assert np.abs(project(view, points[:1], aspect)).max() < 0.85 and visible(view, 1.0001 * points[:1]).all()
+
+    zoom = np.diff(np.log([np.linalg.norm(view.position) - 1 for view in views[-outro - 1:]]))
+    u = (np.arange(outro) + 0.5) / outro
+    np.testing.assert_allclose(zoom / zoom.max(), 4 * u * (1 - u), atol=0.01)  # the speed is a parabola
+    for view in views[-outro:]:
+        assert np.abs(project(view, points, aspect)).max() < 0.95
+    last = views[-1]  # the whole globe, in the middle of the picture
+    edge = np.sqrt(1 - 1 / (last.position @ last.position))
+    limb = [edge * (np.cos(a) * last.right + np.sin(a) * last.up) + unit(last.position) / np.linalg.norm(last.position)
+            for a in np.linspace(0, 2 * np.pi, 40)]
+    assert np.allclose(last.forward, -unit(last.position))
+    assert 0.3 < np.abs(project(last, np.array(limb), aspect)).max() < 0.9
+
+
+def test_without_intro_and_outro():
+    points = np.array(prepare(CASES["cgn-pmi"](), Settings(start_hold_s=0, zoom_out_s=0))["points"])
+    assert len(camera_path(points, np.linspace(0, 1, 20), 1, (), 0, 0)) == 20

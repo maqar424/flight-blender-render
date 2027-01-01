@@ -88,9 +88,10 @@ Timestamp,UTC,Callsign,Position,Altitude,Speed,Direction
 6. Dauer: `great_circle_km = haversine(start, ende)` (bzw. Pfadlänge),
    `duration_s = clamp(10 * (dist_km / 10_260) ** DURATION_EXP, MIN_S, MAX_S)`
    mit Defaults `DURATION_EXP = 0.5`, `MIN_S = 4`, `MAX_S = 15`. Referenz: FRA–SIN ≈ 10 260 km → 10 s.
-   CGN–PMI ≈ 1 300 km → ~4 s. Plus je 1 s Standbild am Anfang (`START_HOLD_S`) und am Ende (`HOLD_S`, Route komplett sichtbar). Standbilder nicht rendern,
-   sondern den letzten Frame in ffmpeg verlängern (`tpad=stop_mode=clone:stop_duration=1`).
-7. `frames = round(duration_s * FPS)`, Default `FPS = 30`.
+   CGN–PMI ≈ 1 300 km → ~4 s. Davor `START_HOLD_S = 1` s: Das Flugzeug steht, die Kamera fährt im Bogen heran.
+   Danach `ZOOM_OUT_S = 4` s: Das Flugzeug steht, die Kamera zoomt auf den ganzen Globus heraus, Zoomgeschwindigkeit parabelförmig.
+   Zum Schluss `HOLD_S = 0.5` s Standbild. Nur dieses nicht rendern, sondern in ffmpeg verlängern (`tpad=stop_mode=clone`).
+7. `frames = round(START_HOLD_S * FPS) + round(duration_s * FPS) + round(ZOOM_OUT_S * FPS)`, Default `FPS = 30`.
 
 ## Blender-Szene (render/scene.py)
 
@@ -112,7 +113,8 @@ Timestamp,UTC,Callsign,Position,Altitude,Speed,Direction
   Tuch weht. Alle Masten sind gleich hoch. Schild beidseitig beschriftet. Maße und Platzierung in `render/camera.py`, Flaggen in `render/flags/`,
   Tabellen in `app/` (`scripts/build_airports.py`).
 - **Kamera:** Startet nah über dem Abflugort, folgt dem Flugzeug mit Abstand (Blick zur Erdmitte leicht versetzt),
-  zoomt im Laufe des Flugs heraus, sodass am Ende die gesamte Route im Bild ist (Distanz aus Ausdehnung der Route ableiten).
+  zoomt im Laufe des Flugs heraus, sodass bei der Landung die gesamte Route im Bild ist (Distanz aus Ausdehnung der Route ableiten),
+  und danach auf den ganzen Globus.
   Kamerapfad glätten (Keyframes nur alle N Frames + Bezier), sonst ruckelt es.
 - **Render:** Default EEVEE, 1920×1080, 30 fps, Ausgabe PNG-Sequenz nach `frames/`. Preview-Modus 1280×720 per Option.
   Engine-ID je nach Version prüfen (`'BLENDER_EEVEE'` vs. `'BLENDER_EEVEE_NEXT'` in 4.2–4.5) – zur Laufzeit gegen
