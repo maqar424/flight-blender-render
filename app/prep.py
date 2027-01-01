@@ -128,6 +128,9 @@ def output_size(width: int, height: int, preview: bool) -> tuple[int, int]:
     return 2 * round(width * scale / 2), 2 * round(height * scale / 2)
 
 
+MAX_STEEPNESS = 0.3  # highest point of the drawn route relative to its length
+
+
 def prepare(track: Track, cfg: Settings, title: str = "", preview: bool = False,
             size: tuple[int, int] | None = None, info: FlightInfo = FlightInfo(),
             fps: int | None = None, plane: tuple[str, str] | None = None) -> dict[str, Any]:
@@ -135,6 +138,8 @@ def prepare(track: Track, cfg: Settings, title: str = "", preview: bool = False,
     dist = route_km(track)
     if dist < MIN_ROUTE_KM:
         raise ParseError(f"Die Route ist zu kurz ({dist:.1f} km), nötig sind mindestens {MIN_ROUTE_KM} km.")
+    # Short flights would climb like a rocket.
+    exaggeration = min(cfg.alt_exaggeration, MAX_STEEPNESS * dist * 1000 / max(track.alt_m.max(), 1))
     duration = duration_s(dist, cfg)
     fps = fps or cfg.fps
     if preview:
@@ -165,6 +170,6 @@ def prepare(track: Track, cfg: Settings, title: str = "", preview: bool = False,
         "stars": str(cfg.stars_path),
         "plane": {"model": model, "livery": livery},
         "airports": airports,
-        "points": build_path(track, cfg.alt_exaggeration).round(7).tolist(),
+        "points": build_path(track, exaggeration).round(7).tolist(),
         "progress": ease(frames).round(6).tolist(),
     }

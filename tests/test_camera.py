@@ -10,7 +10,8 @@ from app.prep import prepare
 
 ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT / "render"))
-from camera import camera_path, pin_box, pin_width, place_pins, project, visible  # noqa: E402
+from camera import (  # noqa: E402
+    camera_path, pin_axes, pin_box, pin_size, pin_width, place_pins, project, sunk, visible)
 
 ASPECTS = [16 / 9, 9 / 16, 1, 4, 1 / 4]
 
@@ -29,12 +30,13 @@ CASES = {
 }
 
 
+@pytest.mark.parametrize("pins", [(), (0.2, 0.3)])
 @pytest.mark.parametrize("aspect", ASPECTS)
 @pytest.mark.parametrize("name", CASES)
-def test_camera_keeps_plane_and_final_route_in_frame(name, aspect):
+def test_camera_keeps_plane_and_final_route_in_frame(name, aspect, pins):
     job = prepare(CASES[name](), Settings())
     points, progress = np.array(job["points"]), np.array(job["progress"])
-    views = camera_path(points, progress, aspect)
+    views = camera_path(points, progress, aspect, pins)
     assert len(views) == job["frames"]
     for view, p in zip(views, progress):
         plane = points[round(p * (len(points) - 1))][None]
@@ -56,10 +58,10 @@ def test_pins_are_inside_the_final_image_and_apart(name, aspect, cities):
     points = np.array(prepare(CASES[name](), Settings())["points"])
     widths = tuple(pin_width(city) for city in cities)
     view = camera_path(points, np.array([0.0, 1.0]), aspect, widths)[-1]
-    feet = project(view, points[[0, -1]], aspect)
-    boxes = [pin_box(foot, width, *place, aspect)
-             for foot, width, place in zip(feet, widths, place_pins(view, points, aspect, widths))]
+    pins = place_pins(view, points, aspect, widths)
+    boxes = [pin_box(view, view, pin, aspect) for pin in pins]
     assert all(np.abs(box).max() < 1 for box in boxes)
+    assert all(sunk(view, view, pin, aspect) == 0 for pin in pins)
     assert (boxes[0][1] <= boxes[1][0]).any() or (boxes[1][1] <= boxes[0][0]).any()
 
 
@@ -71,19 +73,35 @@ def test_pins_make_room_for_the_plane(name, aspect):
     widths = (0.2, 0.2)
     views = camera_path(points, progress, aspect, widths)
 
-    def covered(places) -> int:
+    def covered(pins) -> int:
         count = 0
         for view, plane in zip(views, planes):
             at = project(view, plane[None], aspect)[0]
-            for foot, place in zip(project(view, points[[0, -1]], aspect), places):
-                low, high = pin_box(foot, 0.2, *place, aspect)
+            for low, high in (pin_box(view, views[-1], pin, aspect) for pin in pins):
                 count += bool(np.all((at > low) & (at < high)))
         return count
 
-    places = place_pins(views[-1], points, aspect, widths, (views, planes))
-    assert covered(places) <= covered(place_pins(views[-1], points, aspect, widths))
-    boxes = [pin_box(foot, 0.2, *place, aspect) for foot, place in zip(project(views[-1], points[[0, -1]], aspect), places)]
-    assert all(np.abs(box).max() < 1 for box in boxes)
+    pins = place_pins(views[-1], points, aspect, widths, (views, planes))
+    assert covered(pins) <= covered(place_pins(views[-1], points, aspect, widths))
+    assert all(np.abs(pin_box(views[-1], views[-1], pin, aspect)).max() < 1 for pin in pins)
+
+
+@pytest.mark.parametrize("name", CASES)
+def test_pins_stand_on_the_ground_and_move_smoothly(name):
+    points = np.array(prepare(CASES[name](), Settings())["points"])
+    views = camera_path(points, np.linspace(0, 1, 120), 16 / 9, (0.2, 0.2))
+    for pin in place_pins(views[-1], points, 16 / 9, (0.2, 0.2)):
+        assert np.linalg.norm(pin.foot) == pytest.approx(1)
+        seen = [view for view in views if visible(view, 1.0001 * pin.foot[None])[0]]
+        axes = [np.array(pin_axes(view, pin)) for view in seen]
+        for view, (right, up, front) in zip(seen, axes):
+            assert np.allclose(np.array([right, up, front]) @ np.array([right, up, front]).T, np.eye(3))
+            assert up @ pin.foot > 0.1  # not lying on the ground
+            assert up @ view.up > 0.6 and right @ view.right > 0.5 and front @ (view.position - pin.foot) > 0  # readable
+        turns = [np.degrees(np.arccos(np.clip((a * b).sum(axis=1), -1, 1))).max() for a, b in zip(axes, axes[1:])]
+        sizes = [pin_size(view, views[-1], pin.foot, 16 / 9) for view in seen]
+        assert max(turns) < 6
+        assert max(abs(b / a - 1) for a, b in zip(sizes, sizes[1:])) < 0.1
 
 
 def test_round_trip_has_one_pin():

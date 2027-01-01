@@ -16,16 +16,14 @@ from mathutils import Matrix, Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from camera import (  # noqa: E402
-    CITY_SIZE, FLAG_HEIGHT, FOV, PIN_HEIGHT, PIN_SPACE, PLATE_HEIGHT, half_extent, job_views, pin_free, pin_width,
-    place_pins, unit, visible)
+    CITY_SIZE, FLAG_HEIGHT, FOV, PIN_HEIGHT, PLATE_HEIGHT, Pin, job_views, pin_axes, pin_free, pin_size, pin_width,
+    place_pins, unit)
 from planes import build  # noqa: E402
 
 CAMERA_KEY_S = 8 / 30  # seconds between camera keyframes
 EARTH_QUADS = 15  # mesh faces per texture tile and direction
-# Pins and plane float right in front of the camera: globe and route never cut into them, the plane is in front.
-PIN_DEPTH, PLANE_DEPTH = 0.05, 0.035
-PIN_FADE_S = 0.3
 FLAGS = Path(__file__).resolve().parent / "flags"
+POLE, PLATE_DEPTH = 0.003, 0.007
 WAVE, WAVE_S = 7.0, 1.3  # radians along the flag, seconds per wave
 STAR_GAMMA, STAR_GAIN = 1.5, 25.0  # the map is very dark; more contrast keeps faint stars from looking like noise
 
@@ -120,6 +118,21 @@ def emission_material(name: str, color, strength: float) -> bpy.types.Material:
     emission.inputs["Strength"].default_value = strength
     links.new(emission.outputs[0], output.inputs["Surface"])
     return material
+
+
+def lit_material(name: str, color=None, fill: float = 0.3):
+    """Diffuse paint that never gets completely dark; returns (material, nodes, links, both colour inputs)."""
+    material, nodes, links, output = new_material(name)
+    diffuse, emission, add = (nodes.new(f"ShaderNode{kind}") for kind in ("BsdfDiffuse", "Emission", "AddShader"))
+    emission.inputs["Strength"].default_value = fill
+    links.new(diffuse.outputs[0], add.inputs[0])
+    links.new(emission.outputs[0], add.inputs[1])
+    links.new(add.outputs[0], output.inputs["Surface"])
+    inputs = (diffuse.inputs["Color"], emission.inputs["Color"])
+    if color:
+        for socket in inputs:
+            socket.default_value = (*color, 1)
+    return material, nodes, links, inputs
 
 
 def add_sphere(name: str, radius: float, segments: int, rings: int) -> bpy.types.Object:
@@ -219,8 +232,9 @@ def add_earth(earth: dict) -> None:
     add_object("Earth", mesh)
 
 
-def add_atmosphere() -> None:
-    shell = add_sphere("Atmosphere", 1.015, 256, 128)
+def add_atmosphere(dist: float) -> None:
+    # Lower if the camera is close, so that the flags do not get lost in the haze.
+    shell = add_sphere("Atmosphere", 1 + min(0.015, 0.015 * dist), 256, 128)
     shell.visible_shadow = False
     material, nodes, links, output = new_material("Atmosphere")
     material.surface_render_method = "BLENDED"
@@ -292,36 +306,43 @@ def add_plane(model: str, livery: str) -> bpy.types.Object:
     mesh.set_sharp_from_angle(angle=np.radians(50))
     attribute = mesh.color_attributes.new("Livery", "FLOAT_COLOR", "POINT")
     attribute.data.foreach_set("color", np.column_stack([colors, np.ones(len(colors))]).ravel())
-    material, nodes, links, output = new_material("Plane")
+    material, nodes, links, inputs = lit_material("Plane")
     paint = nodes.new("ShaderNodeVertexColor")
     paint.layer_name = "Livery"
-    diffuse = nodes.new("ShaderNodeBsdfDiffuse")
-    fill = nodes.new("ShaderNodeEmission")
-    fill.inputs["Strength"].default_value = 0.3
-    add = nodes.new("ShaderNodeAddShader")
-    links.new(paint.outputs["Color"], diffuse.inputs["Color"])
-    links.new(paint.outputs["Color"], fill.inputs["Color"])
-    links.new(diffuse.outputs[0], add.inputs[0])
-    links.new(fill.outputs[0], add.inputs[1])
-    links.new(add.outputs[0], output.inputs["Surface"])
+    for socket in inputs:
+        links.new(paint.outputs["Color"], socket)
     mesh.materials.append(material)
     obj = add_object("Plane", mesh)
     obj.visible_shadow = False
     return obj
 
 
-def add_flat(name: str, outline, color, parent, z: float) -> bpy.types.Object:
-    """Single-coloured polygon facing the camera."""
+def add_mesh(name: str, vertices, faces, materials, parent) -> bpy.types.Object:
     mesh = bpy.data.meshes.new(name)
-    mesh.from_pydata([(x, y, z) for x, y in outline], [], [tuple(range(len(outline)))])
-    mesh.materials.append(emission_material(name, color, 1))
+    mesh.from_pydata([tuple(map(float, v)) for v in vertices], [], [tuple(map(int, f)) for f in faces])
+    for material in materials:
+        mesh.materials.append(material)
     obj = add_object(name, mesh)
     obj.parent = parent
     return obj
 
 
+def add_round(name: str, profile, color, parent) -> None:
+    """Solid of revolution around the pole (y axis), from (radius, height) pairs."""
+    n, angle = 24, np.linspace(0, 2 * np.pi, 24, endpoint=False)
+    vertices = [(r * np.cos(a), y, r * np.sin(a)) for r, y in profile for a in angle]
+    faces = [(k * n + i, (k + 1) * n + i, (k + 1) * n + (i + 1) % n, k * n + (i + 1) % n)
+             for k in range(len(profile) - 1) for i in range(n)]
+    mesh = add_mesh(name, vertices, faces, [lit_material(name, color)[0]], parent).data
+    mesh.polygons.foreach_set("use_smooth", np.ones(len(faces), bool))
+
+
+def ball(radius: float, height: float) -> list[tuple[float, float]]:
+    return [(radius * np.sin(a) + 1e-6, height - radius * np.cos(a)) for a in np.linspace(0, np.pi, 13)]
+
+
 def rounded(low, high, radius: float) -> list[tuple[float, float]]:
-    """Outline of a rectangle with round corners; a circle if the radius is half of its size."""
+    """Outline of a rectangle with round corners."""
     (x0, y0), (x1, y1) = low, high
     corners = ((x1, y1), (x0, y1), (x0, y0), (x1, y0))
     return [(cx + radius * (np.cos(a) - sx), cy + radius * (np.sin(a) - sy))
@@ -329,145 +350,126 @@ def rounded(low, high, radius: float) -> list[tuple[float, float]]:
             for a in np.linspace(k, k + 1, 9) * np.pi / 2]
 
 
+def add_plate(low, high, parent) -> None:
+    """Board with round corners."""
+    outline = rounded(low, high, 0.01)
+    n, z = len(outline), PLATE_DEPTH / 2
+    faces = [range(n), range(2 * n - 1, n - 1, -1), *((i, i + n, (i + 1) % n + n, (i + 1) % n) for i in range(n))]
+    plate = add_mesh("Plate", [(x, y, side) for side in (z, -z) for x, y in outline], faces,
+                     [lit_material("Plate", (0.006, 0.01, 0.025))[0], lit_material("Edge", (0.12, 0.15, 0.25))[0]], parent)
+    plate.data.polygons.foreach_set("material_index", [0, 0] + [1] * n)
+
+
 def add_text(text: str, size: float, color, parent, x: float, y: float, max_width: float) -> None:
     font = bpy.data.curves.new("Text", "FONT")
     font.body, font.size, font.align_x = text, size, "CENTER"
     font.offset = size * 0.012  # slightly bolder
+    font.extrude = 0.0008
     font.materials.append(emission_material("Text", color, 1))
     obj = add_object("Text", font)
+    obj.visible_shadow = False
     bpy.context.view_layer.update()
     scale = min(1, max_width / max(obj.dimensions.x, 1e-6))
     obj.scale = (scale,) * 3
-    obj.location = (x, y - 0.36 * size * scale, 0.003)  # y is the middle of the capital letters
+    obj.location = (x, y - 0.36 * size * scale, PLATE_DEPTH / 2 + 0.0008)  # y is the middle of the capital letters
     obj.parent = parent
 
 
-def flag_material(image, hoist: str):
-    """Flag picture with moving shades; returns the material and the output that holds the phase of the wave."""
-    material, nodes, links, output = new_material("Flag")
+def flag_material(image) -> bpy.types.Material:
+    material, nodes, links, inputs = lit_material("Flag", fill=0.45)
     picture = nodes.new("ShaderNodeTexImage")
     picture.image, picture.extension = image, "EXTEND"
-    position = nodes.new("ShaderNodeAttribute")
-    position.attribute_name = hoist
-    phase = nodes.new("ShaderNodeValue").outputs[0]
-
-    def math(operation: str, *values):
-        node = nodes.new("ShaderNodeMath")
-        node.operation = operation
-        for socket, value in zip(node.inputs, values):
-            if isinstance(value, float):
-                socket.default_value = value
-            else:
-                links.new(value, socket)
-        return node.outputs[0]
-
-    along = position.outputs["Fac"]
-    slope = math("MULTIPLY", math("COSINE", math("SUBTRACT", math("MULTIPLY", along, WAVE), phase)), along)
-    emission, clear, mix = (nodes.new(f"ShaderNode{kind}") for kind in ("Emission", "BsdfTransparent", "MixShader"))
-    links.new(picture.outputs["Color"], emission.inputs["Color"])
-    links.new(math("MULTIPLY_ADD", slope, 0.2, 0.95), emission.inputs["Strength"])
+    for socket in inputs:
+        links.new(picture.outputs["Color"], socket)
+    output = next(node for node in nodes if node.type == "OUTPUT_MATERIAL")
+    clear, mix = nodes.new("ShaderNodeBsdfTransparent"), nodes.new("ShaderNodeMixShader")
     links.new(picture.outputs["Alpha"], mix.inputs[0])
     links.new(clear.outputs[0], mix.inputs[1])
-    links.new(emission.outputs[0], mix.inputs[2])
+    links.new(output.inputs["Surface"].links[0].from_socket, mix.inputs[2])
     links.new(mix.outputs[0], output.inputs["Surface"])
-    return material, phase
+    return material
 
 
 def add_flag(country: str, side: int, top: float, parent, frames: int, fps: int) -> None:
-    """Waving flag at the top of the pole."""
+    """Cloth at the top of the pole, waving towards the camera and back."""
     image = bpy.data.images.load(str(FLAGS / f"{country}.png"))
     ratio = image.size[0] / image.size[1]
     height = FLAG_HEIGHT * min(1, (1.5 / ratio) ** 0.5)  # long flags are not larger than others
-    columns = 32
-    for border, z in ((0.0012, 0.0015), (0, 0.002)):
-        if border and ratio < 1:  # Nepal is not rectangular
-            continue
-        s = np.linspace(0, 1, columns)
-        x = np.linspace(0, height * ratio + border, columns) * side
-        y = np.array([top + border, top - height - border])[:, None] * np.ones(columns)
-        vertices = np.stack([np.broadcast_to(x, y.shape), y, np.full(y.shape, z)], axis=-1)
-        k = np.arange(columns - 1)
-        mesh = bpy.data.meshes.new("Flag")
-        mesh.from_pydata(vertices.reshape(-1, 3).tolist(), [],
-                         np.stack([k, k + columns, k + columns + 1, k + 1], axis=-1).tolist())
-        flag = add_object("Flag", mesh)
-        flag.parent = parent
-        phase = None
-        if border:
-            mesh.materials.append(emission_material("FlagBorder", (0.02, 0.025, 0.04), 1))
-        else:
-            mesh.attributes.new("hoist", "FLOAT", "POINT").data.foreach_set("value", np.tile(s, 2))
-            u = s if side > 0 else 1 - s  # the picture is never mirrored
-            uv = np.stack([np.tile(u, 2), np.repeat([1, 0], columns)], axis=-1)
-            loops = np.zeros(len(mesh.loops), int)
-            mesh.loops.foreach_get("vertex_index", loops)
-            mesh.uv_layers.new().uv.foreach_set("vector", uv[loops].ravel())
-            material, phase = flag_material(image, "hoist")
-            mesh.materials.append(material)
-        # sin(k s - phase) as a mix of two fixed shapes
-        flag.shape_key_add(name="Basis")
-        keys = []
-        for name, wave in (("Sine", np.sin(WAVE * s)), ("Cosine", -np.cos(WAVE * s))):
-            key = flag.shape_key_add(name=name)
-            key.slider_min = -1
-            moved = vertices + np.stack([0 * s, 0.07 * height * s * wave, 0 * s], axis=-1)
-            key.data.foreach_set("co", moved.ravel())
-            keys.append(key)
-        for frame in range(frames):
-            angle = 2 * np.pi * frame / fps / WAVE_S
-            for key, value in zip(keys, (np.cos(angle), np.sin(angle))):
-                key.value = value
-                key.keyframe_insert("value", frame=frame + 1)
-            if phase:
-                phase.default_value = angle
-                phase.keyframe_insert("default_value", frame=frame + 1)
+    length, hem = height * ratio, 0.0012 if ratio > 1 else 0  # Nepal is not rectangular and gets no hem
+    s, t = np.linspace(0, 1, 40), np.linspace(0, 1, 7)
+    x, y = s * length, top - t * height
+    if hem:
+        s, t, x = np.append(s, 1), np.concatenate([[0], t, [1]]), np.append(x, length + hem)
+        y = np.concatenate([[top + hem], y, [top - height - hem]])
+    (ss, tt), (xx, yy) = np.meshgrid(s, t), np.meshgrid(x, y)
+    rows, columns = ss.shape
+    i, j = (axis.ravel() for axis in np.meshgrid(np.arange(rows - 1), np.arange(columns - 1), indexing="ij"))
+    faces = np.stack([i, i + 1, i + 1, i], 1) * columns + np.stack([j, j, j + 1, j + 1], 1)
+    vertices = np.stack([side * xx, yy, 0 * xx], axis=-1).reshape(-1, 3)
+    flag = add_mesh("Flag", vertices, faces, [flag_material(image), lit_material("Hem", (0.02, 0.025, 0.04))[0]], parent)
+    mesh = flag.data
+    mesh.polygons.foreach_set("use_smooth", np.ones(len(faces), bool))
+    if hem:
+        mesh.polygons.foreach_set("material_index", ((i == 0) | (i == rows - 2) | (j == columns - 2)).astype(int))
+    u = ss if side > 0 else 1 - ss  # the picture is never mirrored
+    loops = np.zeros(len(mesh.loops), int)
+    mesh.loops.foreach_get("vertex_index", loops)
+    mesh.uv_layers.new().uv.foreach_set("vector", np.stack([u, 1 - tt], axis=-1).reshape(-1, 2)[loops].ravel())
+    # sin(angle along the flag - phase) as a mix of two fixed shapes
+    flag.shape_key_add(name="Basis")
+    along, loose = WAVE * ss + 0.8 * tt, np.minimum(1, 1.6 * ss)
+    keys = []
+    for name, wave in (("Sine", np.sin(along)), ("Cosine", -np.cos(along))):
+        key = flag.shape_key_add(name=name)
+        key.slider_min = -1
+        moved = vertices + (height * loose * wave)[..., None].reshape(-1, 1) * np.array([0, 0.03, 0.13])
+        key.data.foreach_set("co", moved.ravel())
+        keys.append(key)
+    for frame in range(frames):
+        angle = 2 * np.pi * frame / fps / WAVE_S
+        for key, value in zip(keys, (np.cos(angle), np.sin(angle))):
+            key.value = value
+            key.keyframe_insert("value", frame=frame + 1)
 
 
-def add_pin(airport: dict, side: int, raised: float, job: dict) -> bpy.types.Object:
-    """Pole with flag and name plate. The origin is its lower end, one unit is the shorter image side."""
-    pin = add_object("Pin", None)
-    low = pin_free(job["width"] / job["height"]) + raised
+def add_pin(airport: dict, pin: Pin, job: dict) -> bpy.types.Object:
+    """Pole with flag and name plate. The origin is on the ground, y points along the pole and z to the camera."""
+    obj = add_object("Pin", None)
+    low = pin_free(job["width"] / job["height"]) + pin.raised
     has_flag = (FLAGS / f"{airport['country']}.png").is_file()
     top = low + (PIN_HEIGHT if has_flag else PLATE_HEIGHT)
-    dark, white, gold = (0.006, 0.01, 0.025), (1, 1, 1), (1.0, 0.45, 0.03)
-    for color, grow, z in ((dark, 0.0016, 0), (white, 0, 0.001)):
-        add_flat("Pole", rounded((-0.0022 - grow, 0), (0.0022 + grow, top + 0.006), 0.001), color, pin, z)
-        add_flat("Foot", rounded((-0.007 - grow,) * 2, (0.007 + grow,) * 2, 0.007 + grow), color, pin, z)
-    for color, grow, z in ((dark, 0.0016, 0.0021), (gold, 0, 0.0022)):
-        add_flat("Knob", rounded((-0.0055 - grow, top + 0.0025 - grow), (0.0055 + grow, top + 0.0135 + grow),
-                                 0.0055 + grow), color, pin, z)
-    width, city = pin_width(airport["city"]), airport["city"]
-    edges = sorted((0, side * width))
-    add_flat("Plate", rounded((edges[0], low), (edges[1], low + PLATE_HEIGHT), 0.01), dark, pin, 0.0015)
-    middle, inner = side * width / 2, width - 0.022
+    white, gold = (0.85, 0.85, 0.85), (1.0, 0.45, 0.03)
+    add_round("Pole", [(POLE, -0.02), (POLE, top + 0.008)], white, obj)
+    add_round("Knob", ball(0.0075, top + 0.013), gold, obj)
+    add_round("Foot", ball(0.009, 0), white, obj)
+    edges = sorted((0, pin.side * pin.width))
+    add_plate((edges[0], low), (edges[1], low + PLATE_HEIGHT), obj)
+    middle, inner, city = pin.side * pin.width / 2, pin.width - 0.022, airport["city"]
     if city:
-        add_text(city, CITY_SIZE, white, pin, middle, low + 0.039, inner)
-    add_text(airport["code"], 0.024 if city else 0.045, gold, pin, middle, low + (0.0145 if city else 0.03), inner)
+        add_text(city, CITY_SIZE, (1, 1, 1), obj, middle, low + 0.039, inner)
+    add_text(airport["code"], 0.024 if city else 0.045, gold, obj, middle, low + (0.0145 if city else 0.03), inner)
     if has_flag:
-        add_flag(airport["country"], side, top, pin, job["frames"], job["fps"])
-    return pin
+        add_flag(airport["country"], pin.side, top, obj, job["frames"], job["fps"])
+    return obj
 
 
-def animate_pins(job: dict, points: np.ndarray, positions: np.ndarray, views: list, camera, matrices: list) -> None:
-    """Keep the pins at both ends of the route, as an overlay in camera space."""
+def animate_pins(job: dict, points: np.ndarray, positions: np.ndarray, views: list) -> None:
+    """Stick the pins into the globe at both ends of the route. Flag and plate turn around the pole with the camera."""
     aspect = job["width"] / job["height"]
-    unit_size = 2 * PIN_DEPTH * min(half_extent(aspect))
     widths = tuple(pin_width(airport["city"]) for airport in job["airports"])
-    places = place_pins(views[-1], points, aspect, widths, (views, positions))
-    for airport, place, end in zip(job["airports"], places, (0, -1)):
-        pin = add_pin(airport, *place, job)
-        pin.parent = camera
-        # Hidden behind the globe -> shrink to nothing instead of popping.
-        shown = np.array([float(visible(view, points[end][None])[0]) for view in views])
-        window = 2 * round(PIN_FADE_S * job["fps"] / 2) + 1
-        size = np.convolve(np.pad(shown, window // 2, mode="edge"), np.ones(window) / window, mode="valid")
-        for frame, (matrix, scale) in enumerate(zip(matrices, size)):
-            foot = (matrix @ np.append(points[end], 1))[:3]
-            if foot[2] < 0:
-                pin.location = foot * PIN_DEPTH / -foot[2]
-            pin.scale = (unit_size * max(scale, 1e-4) if foot[2] < 0 else 1e-6,) * 3
-            pin.keyframe_insert("location", frame=frame + 1)
-            pin.keyframe_insert("scale", frame=frame + 1)
+    for airport, pin in zip(job["airports"], place_pins(views[-1], points, aspect, widths, (views, positions))):
+        obj = add_pin(airport, pin, job)
+        obj.location = pin.foot
+        obj.rotation_mode = "QUATERNION"
+        previous = None
+        for frame, view in enumerate(views):
+            quat = rotation(*pin_axes(view, pin))
+            if previous is not None:
+                quat.make_compatible(previous)
+            obj.rotation_quaternion = previous = quat
+            obj.scale = (pin_size(view, views[-1], pin.foot, aspect),) * 3
+            obj.keyframe_insert("rotation_quaternion", frame=frame + 1)
+            obj.keyframe_insert("scale", frame=frame + 1)
 
 
 def rotation(x, y, z):
@@ -475,10 +477,9 @@ def rotation(x, y, z):
     return Matrix((x, y, z)).transposed().to_quaternion()
 
 
-def animate(job: dict, points: np.ndarray, progress: np.ndarray, route, plane) -> None:
+def animate(job: dict, points: np.ndarray, progress: np.ndarray, views: list, route, plane) -> None:
     scene = bpy.context.scene
     frames = len(progress)
-    views = job_views(job)
 
     camera_data = bpy.data.cameras.new("Camera")
     camera_data.sensor_fit = "AUTO"  # the angle applies to the longer side, as in camera.py
@@ -487,7 +488,6 @@ def animate(job: dict, points: np.ndarray, progress: np.ndarray, route, plane) -
     camera = add_object("Camera", camera_data)
     scene.camera = camera
     camera.rotation_mode = plane.rotation_mode = "QUATERNION"
-    plane.parent = camera
 
     previous = None
     step = max(1, round(CAMERA_KEY_S * job["fps"]))
@@ -500,15 +500,11 @@ def animate(job: dict, points: np.ndarray, progress: np.ndarray, route, plane) -
         camera.rotation_quaternion = previous = quat
         camera.keyframe_insert("location", frame=frame + 1)
         camera.keyframe_insert("rotation_quaternion", frame=frame + 1)
-    matrices = []  # world to camera; between its keyframes the camera differs slightly from `views`
-    for frame in range(frames):
-        scene.frame_set(frame + 1)
-        matrices.append(np.array(camera.matrix_world.inverted()))
 
     last, previous = len(points) - 1, None
     axis = np.arange(len(points))
     positions = np.stack([np.interp(np.array(progress) * last, axis, points[:, k]) for k in range(3)], axis=1)
-    animate_pins(job, points, positions, views, camera, matrices)
+    animate_pins(job, points, positions, views)
     heading = unit(np.cross([0.0, 0.0, 1.0], points[0]) + 1e-9)  # only used if the route starts vertically
     for frame, (p, position) in enumerate(zip(progress, positions)):
         i = int(round(p * last))
@@ -526,16 +522,13 @@ def animate(job: dict, points: np.ndarray, progress: np.ndarray, route, plane) -
         # Sizes follow the camera distance so that plane and line stay readable at any zoom.
         dist = float(np.linalg.norm(views[frame].position - position))
         size = 0.022 * dist
-        # Moved and scaled towards the camera: same picture, but never covered by route, pins or ground.
-        matrix = matrices[frame]
-        place = (matrix @ np.append(position, 1))[:3]
-        near = -PLANE_DEPTH / place[2] if visible(views[frame], position[None])[0] else 1
-        plane.location = place * near
-        quat = rotation(*(matrix[:3, :3] @ vector for vector in (right, forward, up)))
+        # A bit in front of the route and the ground, which would cut into the plane otherwise.
+        plane.location = position + 2.5 * size * unit(views[frame].position - position)
+        quat = rotation(right, forward, up)
         if previous is not None:
             quat.make_compatible(previous)
         plane.rotation_quaternion = previous = quat
-        plane.scale = (size * near,) * 3
+        plane.scale = (size,) * 3
         for path in ("location", "rotation_quaternion", "scale"):
             plane.keyframe_insert(path, frame=frame + 1)
         route.bevel_factor_end = float(p)
@@ -546,9 +539,12 @@ def animate(job: dict, points: np.ndarray, progress: np.ndarray, route, plane) -
     # Sun behind and beside the final camera position: the route is lit, the globe keeps some shading.
     final = views[-1]
     direction = unit(unit(final.position) + 0.35 * final.up - 0.35 * final.right)
+    if job["airports"]:  # on short routes further to the side, which makes the shadows of the pins visible
+        extent = np.linalg.norm(points[-1] - points[0]) / 2
+        direction = unit(-final.forward + 0.25 * final.up - np.interp(extent, (0.1, 0.5), (0.9, 0.35)) * final.right)
     sun_data = bpy.data.lights.new("Sun", "SUN")
-    sun_data.energy = 3.0
-    sun_data.use_shadow = False
+    sun_data.energy = 3.0 * np.clip(0.9 / (direction @ unit(final.position)), 1, 1.5)  # same brightness from the side
+    sun_data.use_shadow = bool(job["airports"])  # only the pins cast shadows
     sun = add_object("Sun", sun_data)
     sun.rotation_mode = "QUATERNION"
     sun.rotation_quaternion = Vector(direction).to_track_quat("Z", "Y")
@@ -584,8 +580,9 @@ def main() -> None:
     setup_output(scene, job)
     add_sky(scene, job["stars"])
     add_earth(job["earth"])
-    add_atmosphere()
-    animate(job, points, progress, add_route(points), add_plane(**job["plane"]))
+    views = job_views(job)
+    add_atmosphere(views[-1].dist)
+    animate(job, points, progress, views, add_route(points), add_plane(**job["plane"]))
 
     if args.still:
         scene.frame_set(args.frame or job["frames"])

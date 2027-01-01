@@ -47,7 +47,7 @@ Alle Variablen sind optional. `.env.example` nach `.env` kopieren und anpassen, 
 | `EARTH_VRAM_MB` | 3500 | Grafikspeicher für die Erdtextur, siehe „Erdtextur“ |
 | `DURATION_EXP`, `MIN_S`, `MAX_S` | 0.5, 4, 15 | Videolänge: `10 * (km / 10260) ^ EXP`, begrenzt auf MIN bis MAX |
 | `START_HOLD_S`, `HOLD_S` | 1, 1 | Standbild am Anfang und am Ende in Sekunden |
-| `ALT_EXAGGERATION` | 40 | Überhöhung der Flughöhe |
+| `ALT_EXAGGERATION` | 40 | Überhöhung der Flughöhe (auf kurzen Strecken weniger) |
 
 Die Blender-Version ist ein Build-Arg: `BLENDER_VERSION=5.2.6 docker compose build`.
 
@@ -61,10 +61,13 @@ selben Flug gehört. Mit nur einer CSV entsteht das Video ohne Fahnen.
 
 ## Fahnen an Start und Ziel
 
-An beiden Flughäfen steht ein Mast mit der wehenden Landesflagge, darunter Stadt und Flughafencode. Code und Stadt kommen aus der
-KML, das Land aus `app/airports.csv`. Die Städte heißen wie im Deutschen („München“ statt „Munich“), sofern `app/city_names.csv` den
-Namen kennt. Ist ein Flughafen unbekannt, fehlt nur die Flagge. Seite und Höhe der Fahnen wählt das Programm so, dass sie am Ende
-einander nicht verdecken und der Route und dem Flugzeug möglichst wenig im Weg stehen.
+An beiden Flughäfen steckt ein Mast mit der wehenden Landesflagge im Globus, darunter Stadt und Flughafencode. Code und Stadt
+kommen aus der KML, das Land aus `app/airports.csv`. Die Städte heißen wie im Deutschen („München“ statt „Munich“), sofern
+`app/city_names.csv` den Namen kennt. Ist ein Flughafen unbekannt, fehlt nur die Flagge. Seite und Höhe der Fahnen wählt das
+Programm so, dass sie am Ende einander nicht verdecken und der Route und dem Flugzeug möglichst wenig im Weg stehen.
+
+Die Fahnen sind echte 3D-Objekte mit Schatten. Flagge und Schild drehen sich mit der Kamera um den Mast, und der Mast neigt sich am
+Rand des Globus so weit, dass man das Schild lesen kann. Mit Fahnen blickt die Kamera schräger auf die Erde als ohne.
 
 `python scripts/build_airports.py` lädt Tabellen und Flaggen neu. Das ist nur nötig, um sie zu aktualisieren.
 
