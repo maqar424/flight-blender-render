@@ -39,7 +39,8 @@ Alle Variablen sind optional. `.env.example` nach `.env` kopieren und anpassen, 
 | `RENDER_ENGINE` | eevee | `eevee` oder `cycles` (OptiX) |
 | `GPU_BACKEND` | leer | `opengl` oder `vulkan` erzwingen |
 | `ALLOW_CPU` | 0 | 1 = ohne GPU rendern, sehr langsam |
-| `WIDTH`, `HEIGHT`, `FPS` | 1920, 1080, 30 | Ausgabe bei „Full“ (Preview ist immer 1280×720) |
+| `WIDTH`, `HEIGHT` | 1920, 1080 | Vorausgewählte Auflösung |
+| `FPS` | 30 | Bilder pro Sekunde |
 | `CYCLES_SAMPLES` | 48 | Samples pro Pixel, nur Cycles |
 | `TEXTURE_RES` | 8k | `8k` oder `16k` (braucht mehr VRAM) |
 | `DURATION_EXP`, `MIN_S`, `MAX_S` | 0.5, 4, 15 | Videolänge: `10 * (km / 10260) ^ EXP`, begrenzt auf MIN bis MAX |
@@ -48,10 +49,20 @@ Alle Variablen sind optional. `.env.example` nach `.env` kopieren und anpassen, 
 
 Die Blender-Version ist ein Build-Arg: `BLENDER_VERSION=5.2.6 docker compose build`.
 
+## Auflösung
+
+Im Formular gibt es Vorlagen für Querformat (Full HD, WQHD, 4K), Hochformat fürs Smartphone (1080×1920, 2160×3840) und
+Quadrat, oder man gibt Breite und Höhe selbst ein: gerade Zahlen von 320 bis 4096, insgesamt höchstens 4096×2160 Pixel,
+Seitenverhältnis bis 4:1. „Preview“ behält das Seitenverhältnis und verkleinert die lange Seite auf höchstens 1280 Pixel.
+
+Für 4K lohnt sich `TEXTURE_RES=16k`, sonst wirkt die Erde in der Nahaufnahme weich. Die größere Textur wird beim nächsten Start
+geladen. Ein 4K-Bild braucht auf einer RTX 2070 Super etwa 1,3 s, ein 10-Sekunden-Video also rund 7 Minuten.
+
 ## API
 
 ```bash
-curl -F file=@samples/fra-sin.csv -F title="FRA-SIN" -F quality=full http://localhost:8000/jobs
+curl -F file=@samples/fra-sin.csv -F title="FRA-SIN" -F quality=full \
+  -F width=1080 -F height=1920 http://localhost:8000/jobs
 curl http://localhost:8000/jobs/<id>             # state, progress, message
 curl -O http://localhost:8000/jobs/<id>/video.mp4
 ```

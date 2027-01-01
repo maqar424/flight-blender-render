@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-HFOV = np.radians(40)
+FOV = np.radians(40)  # along the longer image side
 MAX_DIST = 20.0
 
 
@@ -36,13 +36,19 @@ def look_at_surface(target: np.ndarray, dist: float, tilt: float, up_hint: np.nd
     return View(position, right, np.cross(right, forward), forward, dist)
 
 
+def half_extent(aspect: float) -> tuple[float, float]:
+    """Half width and height of the image at distance 1."""
+    half = np.tan(FOV / 2)
+    return half * min(1, aspect), half * min(1, 1 / aspect)
+
+
 def project(view: View, points: np.ndarray, aspect: float) -> np.ndarray:
     """Screen position in -1..1 for both axes (image edges); nan if behind the camera."""
     v = points - view.position
     depth = v @ view.forward
     depth = np.where(depth > 1e-6, depth, np.nan)
-    half = np.tan(HFOV / 2)
-    return np.stack([v @ view.right / depth / half, v @ view.up / depth / half * aspect], axis=-1)
+    half_x, half_y = half_extent(aspect)
+    return np.stack([v @ view.right / depth / half_x, v @ view.up / depth / half_y], axis=-1)
 
 
 def visible(view: View, points: np.ndarray) -> np.ndarray:
@@ -63,7 +69,8 @@ def fit_distance(points: np.ndarray, target: np.ndarray, tilt: float, up: np.nda
         screen = project(view, points, aspect)
         if np.all(np.abs(screen) < margin) and np.all(visible(view, points)):
             return float(dist)
-    return 6.0  # longer than half the globe: cannot be shown completely
+    # Longer than half the globe: cannot be shown completely, so show the whole globe instead.
+    return float(1 / np.sin(np.arctan(margin * min(half_extent(aspect)))) - 1)
 
 
 def camera_path(points: np.ndarray, progress: np.ndarray, aspect: float) -> list[View]:

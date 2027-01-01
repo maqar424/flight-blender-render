@@ -35,6 +35,8 @@ class Job:
     filename: str
     title: str = ""
     preview: bool = False
+    width: int | None = None  # None only in jobs from before sizes were selectable
+    height: int | None = None
     state: str = "queued"
     progress: float = 0.0
     message: str = "Wartet auf den Start"
@@ -56,8 +58,10 @@ class JobManager:
     def folder(self, job_id: str) -> Path:
         return self.root / job_id
 
-    def create(self, filename: str, data: bytes, title: str, preview: bool) -> Job:
-        job = Job(id=str(uuid.uuid4()), filename=filename, title=title, preview=preview)
+    def create(self, filename: str, data: bytes, title: str, preview: bool,
+               size: tuple[int, int]) -> Job:
+        job = Job(id=str(uuid.uuid4()), filename=filename, title=title, preview=preview,
+                  width=size[0], height=size[1])
         folder = self.folder(job.id)
         folder.mkdir()
         (folder / f"upload{Path(filename).suffix.lower()}").write_bytes(data)
@@ -117,7 +121,8 @@ class JobManager:
         folder = self.folder(job.id)
         self._update(job, state="parsing", message="Flugdaten werden gelesen")
         upload = next(folder.glob("upload.*"))
-        spec = prepare(parse_file(upload.name, upload.read_bytes()), self.cfg, job.title, job.preview)
+        spec = prepare(parse_file(upload.name, upload.read_bytes()), self.cfg, job.title, job.preview,
+                       (job.width, job.height))
         (folder / "job.json").write_text(json.dumps(spec))
 
         started = time.monotonic()

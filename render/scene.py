@@ -15,7 +15,7 @@ import numpy as np
 from mathutils import Matrix, Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from camera import HFOV, camera_path, unit  # noqa: E402
+from camera import FOV, camera_path, unit  # noqa: E402
 
 CAMERA_KEY_STEP = 8
 
@@ -250,8 +250,8 @@ def animate(job: dict, points: np.ndarray, progress: np.ndarray, route, plane) -
     views = camera_path(points, progress, job["width"] / job["height"])
 
     camera_data = bpy.data.cameras.new("Camera")
-    camera_data.sensor_fit = "HORIZONTAL"
-    camera_data.angle = float(HFOV)
+    camera_data.sensor_fit = "AUTO"  # the angle applies to the longer side, as in camera.py
+    camera_data.angle = float(FOV)
     camera_data.clip_start, camera_data.clip_end = 0.01, 100
     camera = add_object("Camera", camera_data)
     scene.camera = camera
