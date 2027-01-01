@@ -1,23 +1,27 @@
 """Web UI and job API."""
 from __future__ import annotations
 
+import hashlib
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import Path as PathParam
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from render.planes import catalog, choose
 
+from . import background
 from .config import Settings, check_fps, check_size
 from .jobs import Job, JobManager
 
 cfg = Settings()
 manager = JobManager(cfg)
 STATIC = Path(__file__).parent / "static"
+NO_CACHE = {"Cache-Control": "no-cache"}  # keep a copy, but ask each time whether it is still current
 
 
 @asynccontextmanager
@@ -26,8 +30,15 @@ async def lifespan(_: FastAPI):
     yield
 
 
+class Static(StaticFiles):
+    def file_response(self, *args, **kwargs) -> Response:
+        response = super().file_response(*args, **kwargs)
+        response.headers.update(NO_CACHE)
+        return response
+
+
 app = FastAPI(title="Flight Render", lifespan=lifespan)
-app.mount("/static", StaticFiles(directory=STATIC))
+app.mount("/static", Static(directory=STATIC))
 
 
 def get_job(job_id: UUID) -> Job:
@@ -37,22 +48,51 @@ def get_job(job_id: UUID) -> Job:
     return job
 
 
+def revalidated(request: Request, data: bytes, media_type: str) -> Response:
+    """Without this, an update of the app would mix new scripts with old data from the browser cache."""
+    headers = {**NO_CACHE, "ETag": f'"{hashlib.sha256(data).hexdigest()[:32]}"'}
+    if request.headers.get("if-none-match") == headers["ETag"]:
+        return Response(status_code=304, headers=headers)
+    return Response(data, media_type=media_type, headers=headers)
+
+
 def status(job: Job) -> dict:
     return {"id": job.id, "title": job.title, "filename": job.filename,
             "width": job.width, "height": job.height, "fps": job.fps,
             "plane": job.plane, "livery": job.livery, "state": job.state,
-            "progress": job.progress, "message": job.message, "log_tail": job.log_tail,
+            "progress": job.progress, "frame": manager.frames.get(job.id, 0),
+            "message": job.message, "log_tail": job.log_tail,
             "video": f"/jobs/{job.id}/video.mp4" if job.state == "done" else None}
 
 
 @app.get("/", include_in_schema=False)
 def index() -> FileResponse:
-    return FileResponse(STATIC / "index.html")
+    return FileResponse(STATIC / "index.html", headers=NO_CACHE)
 
 
 @app.get("/config")
 def config() -> dict:
     return {"width": cfg.width, "height": cfg.height, "fps": cfg.fps, "planes": catalog()}
+
+
+@app.exception_handler(FileNotFoundError)
+def missing_file(*_) -> JSONResponse:
+    return JSONResponse({"detail": "Die Datei gibt es (noch) nicht."}, 404)
+
+
+@app.get("/background/earth.jpg")
+def background_earth(request: Request) -> Response:
+    return revalidated(request, background.earth(cfg.earth_path / "base.png"), "image/jpeg")
+
+
+@app.get("/background/sky/{tile}.jpg")
+def background_sky(request: Request, tile: int = PathParam(ge=0, lt=background.SKY_TILES)) -> Response:
+    return revalidated(request, background.sky(cfg.stars_path, tile), "image/jpeg")
+
+
+@app.get("/background/planes")
+def background_planes(request: Request) -> Response:
+    return revalidated(request, background.planes(), "application/json")
 
 
 @app.post("/jobs", status_code=202)
@@ -97,6 +137,15 @@ def video(job_id: UUID, download: bool = False) -> FileResponse:
         raise HTTPException(404, "Das Video ist noch nicht fertig.")
     return FileResponse(path, media_type="video/mp4", filename=f"{job.title or Path(job.filename).stem}.mp4",
                         content_disposition_type="attachment" if download else "inline")
+
+
+@app.get("/jobs/{job_id}/frame.jpg")
+def frame(job_id: UUID) -> Response:
+    """The newest rendered frame, reduced in size."""
+    picture = manager.live_picture(get_job(job_id).id)
+    if picture is None:
+        raise HTTPException(404, "Gerade gibt es kein Bild.")
+    return Response(picture, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/jobs/{job_id}/log.txt")

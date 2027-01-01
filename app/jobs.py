@@ -1,6 +1,7 @@
 """Job storage and the single worker thread that runs parse -> prep -> Blender -> ffmpeg."""
 from __future__ import annotations
 
+import io
 import json
 import logging
 import queue
@@ -13,7 +14,10 @@ import time
 import uuid
 from collections import deque
 from dataclasses import asdict, dataclass
+from functools import lru_cache
 from pathlib import Path
+
+from PIL import Image
 
 from .config import Settings
 from .parse import FlightInfo, ParseError, parse_file, parse_kml_info
@@ -23,6 +27,7 @@ from .texture import build
 ROOT = Path(__file__).resolve().parent.parent
 FRAME_RE = re.compile(r"^FRAME (\d+)/(\d+)")
 LOG_TAIL = 50
+PREVIEW_SIDE = 960  # longer side of the live picture in the browser
 logger = logging.getLogger("uvicorn.error")
 
 
@@ -47,6 +52,16 @@ class Job:
     log_tail: str = ""
 
 
+@lru_cache(maxsize=2)
+def reduced(frame: Path) -> bytes:
+    """Small JPEG of a rendered frame. Frames are written only once, so the path identifies the picture."""
+    out = io.BytesIO()
+    with Image.open(frame) as image:
+        image.thumbnail((PREVIEW_SIDE, PREVIEW_SIDE))
+        image.convert("RGB").save(out, "JPEG", quality=82)
+    return out.getvalue()
+
+
 class JobManager:
     def __init__(self, cfg: Settings) -> None:
         self.cfg = cfg
@@ -54,6 +69,7 @@ class JobManager:
         self.root.mkdir(parents=True, exist_ok=True)
         self.jobs: dict[str, Job] = {}
         self.queue: queue.Queue[Job] = queue.Queue()
+        self.frames: dict[str, int] = {}  # job -> newest complete frame, while the files exist
         self._load()
 
     def start(self) -> None:
@@ -90,9 +106,17 @@ class JobManager:
                 self._clean(file.parent)
                 self._update(job, state="error", message="Abgebrochen, weil der Server neu gestartet wurde.")
 
-    @staticmethod
-    def _clean(folder: Path) -> None:
+    def live_picture(self, job_id: str) -> bytes | None:
+        """The newest rendered frame as JPEG, None before the first and after the last one."""
+        number = self.frames.get(job_id)
+        try:
+            return reduced(self.folder(job_id) / "frames" / f"{number:04d}.png") if number else None
+        except FileNotFoundError:  # the job has just finished
+            return None
+
+    def _clean(self, folder: Path) -> None:
         """Remove the large intermediate files."""
+        self.frames.pop(folder.name, None)
         for name in ("frames", "earth"):
             shutil.rmtree(folder / name, ignore_errors=True)
 
@@ -171,6 +195,7 @@ class JobManager:
         def on_line(line: str) -> None:
             if match := FRAME_RE.match(line):
                 done, total = int(match[1]), int(match[2])
+                self.frames[job.id] = done
                 self._update(job, progress=round(0.95 * done / total, 4), message=f"Bild {done} von {total}")
 
         command = [self.cfg.blender_bin, "-b", "--factory-startup"]
