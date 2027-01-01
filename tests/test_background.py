@@ -24,6 +24,12 @@ def test_fleet_fits_into_the_buffers():
         assert len(positions) == len(colors) == triangles.max() + 1 < 1 << 16
         assert np.ptp(positions[:, :2].astype(int), axis=0).max() == pytest.approx(2 * 32767 / 1.1, abs=2)
         assert np.ptp(colors) > 100
+        left, right, tail, top, bottom = plane["lights"]
+        low, high = positions.min(axis=0) * 1.1 / 32767, positions.max(axis=0) * 1.1 / 32767
+        assert left[0] == -right[0] and left[1:] == right[1:]
+        assert 0.85 * low[0] > left[0] > 1.01 * low[0]  # at the left tip, near the winglet
+        assert tail[0] == 0 and tail[1] < 0.8 * low[1] and top[2] > 0 > bottom[2]
+    assert [plane["flashes"] for plane in fleet] == [1, 2, 2, 1, 1]
 
 
 def test_textures(tmp_path):

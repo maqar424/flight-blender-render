@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from render.planes import build
+from render.planes import build_with_lights
 
 from . import texture  # noqa: F401  raises the pixel limit of Pillow for the NASA files
 
@@ -21,6 +21,7 @@ STARS_BOX = (0.58, 0.31, 0.74, 0.49)  # part of the star map, with the Milky Way
 STAR_GAMMA, STAR_GAIN = 1.5, 25.0  # as in render/scene.py
 FLEET = (("b747-8", "lufthansa-retro"), ("a340-600", "virgin-atlantic"), ("a320", "condor"),
          ("global-7500", "midnight-gold"), ("citation", "white-red"))
+AIRBUS = {"a320", "a340-600"}
 DETAIL = 0.2  # they are only about 60 pixels long
 
 
@@ -53,14 +54,18 @@ def stars(path: Path) -> bytes:
 
 
 @lru_cache(maxsize=1)
-def planes() -> list[dict[str, str]]:
-    """Per aircraft the little-endian buffers for WebGL: int16 positions, uint8 sRGB colours, uint16 triangles."""
+def planes() -> list[dict]:
+    """Per aircraft the little-endian buffers for WebGL: int16 positions, uint8 sRGB colours, uint16 triangles.
+
+    Also the places of the lights and how often the strobes flash in a row, which is twice at Airbus.
+    """
     def pack(values: np.ndarray, kind: str) -> str:
         return b64encode(values.astype(kind).tobytes()).decode()
 
     fleet = []
     for model, livery in FLEET:
-        vertices, quads, colors = build(model, livery, DETAIL)
+        vertices, quads, colors, lights = build_with_lights(model, livery, DETAIL)
         fleet.append({"positions": pack(vertices * 32767 / 1.1, "<i2"), "colors": pack(_encode(colors), "u1"),
-                      "triangles": pack(quads[:, [0, 1, 2, 0, 2, 3]], "<u2")})
+                      "triangles": pack(quads[:, [0, 1, 2, 0, 2, 3]], "<u2"),
+                      "lights": lights.round(4).tolist(), "flashes": 2 if model in AIRBUS else 1})
     return fleet

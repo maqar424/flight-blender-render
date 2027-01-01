@@ -170,6 +170,7 @@ Timestamp,UTC,Callsign,Position,Altitude,Speed,Direction
 - Danach Fortschrittsanzeige (Polling alle 2 s) mit dem zuletzt gerenderten Bild (`GET /jobs/{id}/frame.jpg`, verkleinert), am Ende
   an derselben Stelle `<video>`-Player + Download-Link. Kein Framework nötig.
 - Hintergrund: langsam drehende Erde vor Sternen, 5 Flugzeuge kreisen darum (`background.js`, reines WebGL 2 ohne Bibliothek).
+  Startpositionen zufällig. Lichter wie in echt: Rot/Grün/Weiß dauerhaft, weiße Strobes und rote Beacons blinken.
   Dezent halten. Abschaltbar per Schalter „Weltraum“, dann schlichter dunkler Hintergrund; ebenso, wenn WebGL oder die Texturen fehlen.
 
 ## Konventionen

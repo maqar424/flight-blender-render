@@ -172,11 +172,21 @@ def add_engine(out: Builder, engine: Engine, livery: Livery) -> None:
         out.grid(points, colors)
 
 
-def build(model: str, livery: str, detail: float = 1) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Vertices, quads and linear vertex colours. Nose +Y, up +Z, the longer of length and span is 2 units.
+def lights(plane: Plane, body: np.ndarray) -> np.ndarray:
+    """Places of the lights: left and right wing tip, tail, top and bottom of the fuselage."""
+    x, s, z, chord, _ = next(surface for surface in plane.surfaces if surface.part == "wing").sections[-1]
+    middle = body[np.abs(body[:, 1] - 0.45 * plane.length) < plane.length / 40, 2]
+    return np.array([(-x, s + chord / 4, z), (x, s + chord / 4, z), (0, plane.length, body[-1, 2]),
+                     (0, 0.45 * plane.length, middle.max()), (0, 0.45 * plane.length, middle.min())])
 
-    detail < 1 gives a coarser mesh.
-    """
+
+def build(model: str, livery: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Vertices, quads and linear vertex colours. Nose +Y, up +Z, the longer of length and span is 2 units."""
+    return build_with_lights(model, livery)[:3]
+
+
+def build_with_lights(model: str, livery: str, detail: float = 1) -> tuple[np.ndarray, ...]:
+    """As build(), and the places of the lights. detail < 1 gives a coarser mesh."""
     plane = PLANES[model]
     colors = plane.liveries[livery]
     out = Builder()
@@ -185,10 +195,12 @@ def build(model: str, livery: str, detail: float = 1) -> tuple[np.ndarray, np.nd
         add_surface(out, surface, colors, detail, METAL if surface.part == "pylon" else None)
     for engine in plane.engines:
         add_engine(out, engine, colors)
-    x, s, z = np.concatenate(out.vertices).T
-    scale = 2 / max(np.ptp(x), np.ptp(s))
-    vertices = np.column_stack([x, (s.min() + s.max()) / 2 - s, z]) * scale
-    return vertices, np.concatenate(out.faces), np.concatenate(out.colors)
+    points = np.concatenate(out.vertices)
+    low, high = points.min(axis=0), points.max(axis=0)
+    middle = [0, (low[1] + high[1]) / 2, 0]
+    scale = np.array([1, -1, 1]) * 2 / max((high - low)[:2])
+    return ((points - middle) * scale, np.concatenate(out.faces), np.concatenate(out.colors),
+            (lights(plane, out.vertices[0]) - middle) * scale)
 
 
 def choose(model: str = "", livery: str = "") -> tuple[str, str]:

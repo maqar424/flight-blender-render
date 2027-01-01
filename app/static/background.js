@@ -9,9 +9,14 @@ const TILT = 0.38, ROLL = -0.2;  // north pole towards the viewer and to the sid
 const START_LON = 0.3;           // Europe and Africa
 const EARTH_TURN = 2 * Math.PI / 240;  // per second
 const PLANE_SIZE = 0.065;        // half the length, in earth radii
-// One per aircraft in app/background.py: inclination and direction of the orbit, height, seconds per orbit, start.
-const ORBITS = [[0.35, 0.4, 1.10, 150, 0.26], [-0.6, 2.0, 1.07, 130, 0.65], [1.1, 1.2, 1.08, 120, 0.94],
-                [-0.15, 3.6, 1.13, 110, 0.15], [0.8, 5.2, 1.06, 140, 0.43]];
+// One per aircraft in app/background.py: inclination of the orbit, height, seconds per orbit. The rest is random.
+const ORBITS = [[0.35, 1.10, 150], [-0.6, 1.07, 130], [1.1, 1.08, 120], [-0.15, 1.13, 110], [0.8, 1.06, 140]];
+
+// Lights as on real aircraft: red (left), green (right) and white (tail) shine all the time, white strobes
+// at the wing tips and red beacons above and below the fuselage flash 40 to 100 times per minute.
+const RED = [1, 0.08, 0.05], GREEN = [0.05, 1, 0.25], WHITE = [1, 1, 1];
+const LIGHT_SIZE = 0.012, STROBE_SIZE = 0.022;  // including the glow, relative to the height of the window
+const STROBE_EVERY = 1.3, BEACON_EVERY = 1.1, FLASH = 0.09, FLASH_GAP = 0.22;  // seconds
 
 const COMMON = `#version 300 es
 precision highp float;
@@ -81,6 +86,32 @@ void main() {
   color = vec4(encode(albedo * (0.25 + 0.85 * max(dot(normal, SUN), 0.0))), 1);
 }`;
 
+const LIGHT_VERTEX = `#version 300 es
+uniform mat4 place;
+uniform vec2 halfView;
+uniform vec3 light;
+uniform float size;
+void main() {
+  vec3 world = (place * vec4(light, 1)).xyz;
+  vec3 ray = normalize(world - vec3(0, 0, ${DISTANCE.toFixed(1)}));
+  float closest = -ray.z * ${DISTANCE.toFixed(1)};
+  bool hidden = world.z < 0.2 && ${(DISTANCE ** 2).toFixed(1)} - closest * closest < 1.0;  // behind the earth
+  gl_Position = hidden ? vec4(2, 2, 2, 1) : vec4(world.xy / halfView, 0, ${DISTANCE.toFixed(1)} - world.z);
+  gl_PointSize = size;
+}`;
+
+const LIGHT_FRAGMENT = `#version 300 es
+precision highp float;
+uniform vec3 tint;
+uniform float strength;
+out vec4 color;
+void main() {
+  float r = length(gl_PointCoord * 2.0 - 1.0);
+  float core = 1.0 - smoothstep(0.2, 0.36, r);
+  float glow = 0.7 * pow(max(1.0 - r, 0.0), 2.5);
+  color = vec4(mix(tint * glow, mix(tint, vec3(1), 0.2), core), core) * strength;  // the glow only adds light
+}`;
+
 function program(gl, vertex, fragment) {
   const result = gl.createProgram();
   for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
@@ -137,7 +168,25 @@ function earthTurn(seconds) {
   });
 }
 
-function planePlace([inclination, direction, radius, period, start], seconds) {
+// Every visit begins differently, but always with some aircraft in front of the earth.
+function randomOrbits() {
+  for (;;) {
+    const orbits = ORBITS.map(orbit => [...orbit, 2 * Math.PI * Math.random(), Math.random()]);
+    if (orbits.filter(orbit => planePlace(orbit, 0)[14] > 0.3).length >= 2) return orbits;
+  }
+}
+
+/** Brightness of a light that flashes once or several times in a row, then pauses. */
+function flash(seconds, every, count = 1) {
+  const time = seconds % every;
+  for (let i = 0; i < count; i++) {
+    const age = time - i * FLASH_GAP;
+    if (age >= 0 && age < 2 * FLASH) return Math.min(1, 2 - age / FLASH);  // full, then fading out
+  }
+  return 0;
+}
+
+function planePlace([inclination, radius, period, direction, start], seconds) {
   const angle = 2 * Math.PI * (seconds / period + start), [si, ci] = [Math.sin(inclination), Math.cos(inclination)];
   const a = [Math.cos(direction), 0, Math.sin(direction)], b = [-a[2] * ci, si, a[0] * ci];
   const up = a.map((v, i) => v * Math.cos(angle) + b[i] * Math.sin(angle));
@@ -161,16 +210,37 @@ export async function create(canvas) {
     load("/background/planes").then(r => r.json()),
   ]);
 
-  let earth, plane, fleet;
+  const orbits = randomOrbits(), delays = orbits.map(() => 10 * Math.random());  // not all flash together
+  let earth, plane, light, fleet;
   function setup() {
     earth = program(gl, EARTH_VERTEX, EARTH_FRAGMENT);
     plane = program(gl, PLANE_VERTEX, PLANE_FRAGMENT);
+    light = program(gl, LIGHT_VERTEX, LIGHT_FRAGMENT);
     fleet = planes.map(data => mesh(gl, data));
     texture(gl, image);
   }
   setup();
 
-  function draw(seconds) {
+  function drawLights(index, place, height, seconds, still) {
+    const {lights: [left, right, tail, top, bottom], flashes} = planes[index], time = seconds + delays[index];
+    const strobe = still ? 0 : flash(time, STROBE_EVERY, flashes), beacon = still ? 0 : flash(time, BEACON_EVERY);
+    // The fuselage covers one of the two beacons.
+    const above = [0, 1, 2].reduce((sum, i) => sum + place[8 + i] * ((i === 2 ? DISTANCE : 0) - place[12 + i]), 0);
+    gl.uniformMatrix4fv(light.place, false, place);
+    for (const [at, tint, size, strength] of [
+      [left, RED, LIGHT_SIZE, 1], [right, GREEN, LIGHT_SIZE, 1], [tail, WHITE, 0.8 * LIGHT_SIZE, 0.8],
+      [above > 0 ? top : bottom, RED, 1.4 * LIGHT_SIZE, beacon],
+      [left, WHITE, STROBE_SIZE, strobe], [right, WHITE, STROBE_SIZE, strobe]]) {
+      if (!strength) continue;
+      gl.uniform3fv(light.light, at);
+      gl.uniform3fv(light.tint, tint);
+      gl.uniform1f(light.size, size * height);
+      gl.uniform1f(light.strength, strength);
+      gl.drawArrays(gl.POINTS, 0, 1);
+    }
+  }
+
+  function draw(seconds, still) {
     const scale = Math.min(devicePixelRatio, 2);
     const [width, height] = [canvas.clientWidth, canvas.clientHeight].map(side => Math.max(1, Math.round(side * scale)));
     if (canvas.width !== width || canvas.height !== height) [canvas.width, canvas.height] = [width, height];
@@ -187,18 +257,27 @@ export async function create(canvas) {
     gl.enable(gl.DEPTH_TEST);
     gl.useProgram(plane.program);
     gl.uniform2fv(plane.halfView, halfView);
+    const places = orbits.map(orbit => planePlace(orbit, seconds));
     fleet.forEach(({array, count}, index) => {
-      gl.uniformMatrix4fv(plane.place, false, planePlace(ORBITS[index], seconds));
+      gl.uniformMatrix4fv(plane.place, false, places[index]);
       gl.bindVertexArray(array);
       gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, 0);
     });
     gl.bindVertexArray(null);
+
+    gl.disable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(light.program);
+    gl.uniform2fv(light.halfView, halfView);
+    places.forEach((place, index) => drawLights(index, place, height, seconds, still));
+    gl.disable(gl.BLEND);
   }
 
   const calm = matchMedia("(prefers-reduced-motion: reduce)");  // then it is a still picture
   let request = 0, on = false;
   function next(time) {
-    draw(calm.matches ? 0 : time / 1000);
+    draw(calm.matches ? 0 : time / 1000, calm.matches);
     request = calm.matches ? 0 : requestAnimationFrame(next);
   }
   function show(wanted = on) {

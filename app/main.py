@@ -69,7 +69,7 @@ def background_picture(name: Literal["earth", "stars"]) -> Response:
 
 
 @app.get("/background/planes")
-def background_planes(response: Response) -> list[dict[str, str]]:
+def background_planes(response: Response) -> list[dict]:
     response.headers.update(ONE_DAY)
     return background.planes()
 
