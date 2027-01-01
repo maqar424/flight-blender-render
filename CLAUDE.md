@@ -108,7 +108,8 @@ Timestamp,UTC,Callsign,Position,Altitude,Speed,Direction
   Pro Frame Position aus den Punkten setzen und Ausrichtung entlang Tangente, „oben“ = Normale der Kugel (Keyframes setzen,
   kein Follow-Path-Constraint nötig – direkt keyframen ist robuster).
 - **Fahnen:** An Start und Ziel ein Mast mit wehender Landesflagge, Stadt und IATA-Code (`job["airports"]`), als 3D-Objekte
-  mit Schatten, die fest im Globus stecken. Maße, Neigung und Platzierung in `render/camera.py`, Flaggen in `render/flags/`,
+  mit Schatten. Sie stecken senkrecht im Globus und sind unbewegt (kein Mitdrehen, Neigen oder Skalieren mit der Kamera), nur das
+  Tuch weht. Schild beidseitig beschriftet. Maße und Platzierung in `render/camera.py`, Flaggen in `render/flags/`,
   Tabellen in `app/` (`scripts/build_airports.py`).
 - **Kamera:** Startet nah über dem Abflugort, folgt dem Flugzeug mit Abstand (Blick zur Erdmitte leicht versetzt),
   zoomt im Laufe des Flugs heraus, sodass am Ende die gesamte Route im Bild ist (Distanz aus Ausdehnung der Route ableiten).

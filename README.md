@@ -66,8 +66,9 @@ kommen aus der KML, das Land aus `app/airports.csv`. Die Städte heißen wie im 
 `app/city_names.csv` den Namen kennt. Ist ein Flughafen unbekannt, fehlt nur die Flagge. Seite und Höhe der Fahnen wählt das
 Programm so, dass sie am Ende einander nicht verdecken und der Route und dem Flugzeug möglichst wenig im Weg stehen.
 
-Die Fahnen sind echte 3D-Objekte mit Schatten. Flagge und Schild drehen sich mit der Kamera um den Mast, und der Mast neigt sich am
-Rand des Globus so weit, dass man das Schild lesen kann. Mit Fahnen blickt die Kamera schräger auf die Erde als ohne.
+Die Fahnen sind echte 3D-Objekte mit Schatten. Sie stecken senkrecht im Boden und bewegen sich nicht, nur das Tuch weht. Das Schild
+ist auf beiden Seiten beschriftet. Mit Fahnen blickt die Kamera schräger auf die Erde als ohne. Auf Langstrecken neigen sich die Masten
+im Bild nach außen, weil sie auf einer Kugel stehen.
 
 `python scripts/build_airports.py` lädt Tabellen und Flaggen neu. Das ist nur nötig, um sie zu aktualisieren.
 

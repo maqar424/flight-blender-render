@@ -16,8 +16,8 @@ from mathutils import Matrix, Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from camera import (  # noqa: E402
-    CITY_SIZE, FLAG_HEIGHT, FOV, PIN_HEIGHT, PLATE_HEIGHT, Pin, job_views, pin_axes, pin_free, pin_size, pin_width,
-    place_pins, unit)
+    CITY_SIZE, FLAG_HEIGHT, FOV, PIN_HEIGHT, PLATE_HEIGHT, Pin, facing, job_views, pin_free, pin_width, place_pins,
+    unit)
 from planes import build  # noqa: E402
 
 CAMERA_KEY_S = 8 / 30  # seconds between camera keyframes
@@ -361,18 +361,21 @@ def add_plate(low, high, parent) -> None:
 
 
 def add_text(text: str, size: float, color, parent, x: float, y: float, max_width: float) -> None:
+    """Centred text on both sides of a plate."""
     font = bpy.data.curves.new("Text", "FONT")
     font.body, font.size, font.align_x = text, size, "CENTER"
     font.offset = size * 0.012  # slightly bolder
     font.extrude = 0.0008
     font.materials.append(emission_material("Text", color, 1))
-    obj = add_object("Text", font)
-    obj.visible_shadow = False
-    bpy.context.view_layer.update()
-    scale = min(1, max_width / max(obj.dimensions.x, 1e-6))
-    obj.scale = (scale,) * 3
-    obj.location = (x, y - 0.36 * size * scale, PLATE_DEPTH / 2 + 0.0008)  # y is the middle of the capital letters
-    obj.parent = parent
+    for turn, side in ((0, 1), (np.pi, -1)):
+        obj = add_object("Text", font)
+        obj.visible_shadow = False
+        bpy.context.view_layer.update()
+        scale = min(1, max_width / max(obj.dimensions.x, 1e-6))
+        obj.scale = (scale,) * 3
+        obj.rotation_euler.y = turn
+        obj.location = (x, y - 0.36 * size * scale, side * (PLATE_DEPTH / 2 + 0.0008))  # y: middle of the capital letters
+        obj.parent = parent
 
 
 def flag_material(image) -> bpy.types.Material:
@@ -391,7 +394,7 @@ def flag_material(image) -> bpy.types.Material:
 
 
 def add_flag(country: str, side: int, top: float, parent, frames: int, fps: int) -> None:
-    """Cloth at the top of the pole, waving towards the camera and back."""
+    """Cloth at the top of the pole. In the final picture it is seen from its front."""
     image = bpy.data.images.load(str(FLAGS / f"{country}.png"))
     ratio = image.size[0] / image.size[1]
     height = FLAG_HEIGHT * min(1, (1.5 / ratio) ** 0.5)  # long flags are not larger than others
@@ -411,7 +414,7 @@ def add_flag(country: str, side: int, top: float, parent, frames: int, fps: int)
     mesh.polygons.foreach_set("use_smooth", np.ones(len(faces), bool))
     if hem:
         mesh.polygons.foreach_set("material_index", ((i == 0) | (i == rows - 2) | (j == columns - 2)).astype(int))
-    u = ss if side > 0 else 1 - ss  # the picture is never mirrored
+    u = ss if side > 0 else 1 - ss
     loops = np.zeros(len(mesh.loops), int)
     mesh.loops.foreach_get("vertex_index", loops)
     mesh.uv_layers.new().uv.foreach_set("vector", np.stack([u, 1 - tt], axis=-1).reshape(-1, 2)[loops].ravel())
@@ -432,8 +435,8 @@ def add_flag(country: str, side: int, top: float, parent, frames: int, fps: int)
             key.keyframe_insert("value", frame=frame + 1)
 
 
-def add_pin(airport: dict, pin: Pin, job: dict) -> bpy.types.Object:
-    """Pole with flag and name plate. The origin is on the ground, y points along the pole and z to the camera."""
+def add_pin(airport: dict, pin: Pin, side: int, job: dict) -> bpy.types.Object:
+    """Pole with flag and name plate on its right (1) or left (-1) side, seen from the front (+z). y points up."""
     obj = add_object("Pin", None)
     low = pin_free(job["width"] / job["height"]) + pin.raised
     has_flag = (FLAGS / f"{airport['country']}.png").is_file()
@@ -442,34 +445,27 @@ def add_pin(airport: dict, pin: Pin, job: dict) -> bpy.types.Object:
     add_round("Pole", [(POLE, -0.02), (POLE, top + 0.008)], white, obj)
     add_round("Knob", ball(0.0075, top + 0.013), gold, obj)
     add_round("Foot", ball(0.009, 0), white, obj)
-    edges = sorted((0, pin.side * pin.width))
+    edges = sorted((0, side * pin.width))
     add_plate((edges[0], low), (edges[1], low + PLATE_HEIGHT), obj)
-    middle, inner, city = pin.side * pin.width / 2, pin.width - 0.022, airport["city"]
+    middle, inner, city = side * pin.width / 2, pin.width - 0.022, airport["city"]
     if city:
-        add_text(city, CITY_SIZE, (1, 1, 1), obj, middle, low + 0.039, inner)
-    add_text(airport["code"], 0.024 if city else 0.045, gold, obj, middle, low + (0.0145 if city else 0.03), inner)
+        add_text(city, CITY_SIZE, (1, 1, 1), obj, middle, low + 0.65 * PLATE_HEIGHT, inner)
+    add_text(airport["code"], (0.4 if city else 0.75) * PLATE_HEIGHT, gold, obj, middle,
+             low + (0.24 if city else 0.5) * PLATE_HEIGHT, inner)
     if has_flag:
-        add_flag(airport["country"], pin.side, top, obj, job["frames"], job["fps"])
+        add_flag(airport["country"], side, top, obj, job["frames"], job["fps"])
     return obj
 
 
-def animate_pins(job: dict, points: np.ndarray, positions: np.ndarray, views: list) -> None:
-    """Stick the pins into the globe at both ends of the route. Flag and plate turn around the pole with the camera."""
-    aspect = job["width"] / job["height"]
+def add_pins(job: dict, points: np.ndarray, positions: np.ndarray, views: list) -> None:
+    """Stick the pins into the globe at both ends of the route. Only the cloth of the flags moves."""
     widths = tuple(pin_width(airport["city"]) for airport in job["airports"])
-    for airport, pin in zip(job["airports"], place_pins(views[-1], points, aspect, widths, (views, positions))):
-        obj = add_pin(airport, pin, job)
-        obj.location = pin.foot
+    for airport, pin in zip(job["airports"], place_pins(views, points, positions, job["width"] / job["height"], widths)):
+        side = 1 if facing(views[-1], [pin])[0] > 0 else -1
+        obj = add_pin(airport, pin, side, job)
+        obj.location, obj.scale = pin.foot, (pin.size,) * 3
         obj.rotation_mode = "QUATERNION"
-        previous = None
-        for frame, view in enumerate(views):
-            quat = rotation(*pin_axes(view, pin))
-            if previous is not None:
-                quat.make_compatible(previous)
-            obj.rotation_quaternion = previous = quat
-            obj.scale = (pin_size(view, views[-1], pin.foot, aspect),) * 3
-            obj.keyframe_insert("rotation_quaternion", frame=frame + 1)
-            obj.keyframe_insert("scale", frame=frame + 1)
+        obj.rotation_quaternion = rotation(side * pin.heading, pin.foot, np.cross(side * pin.heading, pin.foot))
 
 
 def rotation(x, y, z):
@@ -504,7 +500,7 @@ def animate(job: dict, points: np.ndarray, progress: np.ndarray, views: list, ro
     last, previous = len(points) - 1, None
     axis = np.arange(len(points))
     positions = np.stack([np.interp(np.array(progress) * last, axis, points[:, k]) for k in range(3)], axis=1)
-    animate_pins(job, points, positions, views)
+    add_pins(job, points, positions, views)
     heading = unit(np.cross([0.0, 0.0, 1.0], points[0]) + 1e-9)  # only used if the route starts vertically
     for frame, (p, position) in enumerate(zip(progress, positions)):
         i = int(round(p * last))
