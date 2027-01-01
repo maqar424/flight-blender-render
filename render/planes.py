@@ -105,11 +105,12 @@ def paint(livery: Livery, part: str, points: np.ndarray) -> np.ndarray:
     return colors
 
 
-def add_fuselage(out: Builder, plane: Plane, livery: Livery) -> None:
-    step = (plane.length - plane.nose) / BODY_RINGS
-    s = np.concatenate([plane.nose * (1 - np.cos(np.linspace(0, np.pi / 2, NOSE_RINGS, endpoint=False))),
-                        plane.nose + step * np.arange(BODY_RINGS + 1)])[:, None]
-    angle = np.linspace(0, 2 * np.pi, SEGMENTS, endpoint=False)[None]
+def add_fuselage(out: Builder, plane: Plane, livery: Livery, detail: float) -> None:
+    nose_rings, body_rings, segments = (round(detail * n) for n in (NOSE_RINGS, BODY_RINGS, SEGMENTS))
+    step = (plane.length - plane.nose) / body_rings
+    s = np.concatenate([plane.nose * (1 - np.cos(np.linspace(0, np.pi / 2, nose_rings, endpoint=False))),
+                        plane.nose + step * np.arange(body_rings + 1)])[:, None]
+    angle = np.linspace(0, 2 * np.pi, segments, endpoint=False)[None]
     ahead = 1 - np.clip(s / plane.nose, 0, 1)
     taper = 1 - 0.93 * np.clip((s - plane.tail) / (plane.length - plane.tail), 0, 1) ** 1.6
     radius = plane.radius * np.sqrt(1 - ahead ** 2) ** 1.1 * taper * np.ones_like(angle)
@@ -135,12 +136,12 @@ def add_fuselage(out: Builder, plane: Plane, livery: Livery) -> None:
     out.grid(points, colors)
 
 
-def add_surface(out: Builder, surface: Surface, livery: Livery, color: str | None = None) -> None:
+def add_surface(out: Builder, surface: Surface, livery: Livery, detail: float, color: str | None = None) -> None:
     sections = np.array(surface.sections, float)
-    steps = 1 + 40 * (len(sections) - 1)
+    steps = 1 + round(40 * detail) * (len(sections) - 1)
     at = np.linspace(0, len(sections) - 1, steps)
     x, s, z, chord, cant = (np.interp(at, np.arange(len(sections)), column)[:, None] for column in sections.T)
-    c = (1 - np.cos(np.linspace(0, np.pi, 60))) / 2
+    c = (1 - np.cos(np.linspace(0, np.pi, round(60 * detail)))) / 2
     half = 5 * surface.thickness * (0.2969 * np.sqrt(c) - 0.126 * c - 0.3516 * c ** 2 + 0.2843 * c ** 3 - 0.1036 * c ** 4)
     along = np.concatenate([c[::-1], c[1:-1]])[None]
     across = np.concatenate([half[::-1], -half[1:-1]])[None] * chord
@@ -171,14 +172,17 @@ def add_engine(out: Builder, engine: Engine, livery: Livery) -> None:
         out.grid(points, colors)
 
 
-def build(model: str, livery: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Vertices, quads and linear vertex colours. Nose +Y, up +Z, the longer of length and span is 2 units."""
+def build(model: str, livery: str, detail: float = 1) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Vertices, quads and linear vertex colours. Nose +Y, up +Z, the longer of length and span is 2 units.
+
+    detail < 1 gives a coarser mesh.
+    """
     plane = PLANES[model]
     colors = plane.liveries[livery]
     out = Builder()
-    add_fuselage(out, plane, colors)
+    add_fuselage(out, plane, colors, detail)
     for surface in plane.surfaces:
-        add_surface(out, surface, colors, METAL if surface.part == "pylon" else None)
+        add_surface(out, surface, colors, detail, METAL if surface.part == "pylon" else None)
     for engine in plane.engines:
         add_engine(out, engine, colors)
     x, s, z = np.concatenate(out.vertices).T

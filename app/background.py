@@ -1,0 +1,66 @@
+"""Material for the animated background of the web page: small NASA textures and coarse aircraft models.
+
+Everything is made on the first request and stays in memory, so there are no extra files to keep up to date.
+"""
+from __future__ import annotations
+
+import io
+from base64 import b64encode
+from functools import lru_cache
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+from render.planes import build
+
+from . import texture  # noqa: F401  raises the pixel limit of Pillow for the NASA files
+
+EARTH_SIZE = (4096, 2048)
+STARS_BOX = (0.58, 0.31, 0.74, 0.49)  # part of the star map, with the Milky Way at its right edge
+STAR_GAMMA, STAR_GAIN = 1.5, 25.0  # as in render/scene.py
+FLEET = (("b747-8", "lufthansa-retro"), ("a340-600", "virgin-atlantic"), ("a320", "condor"),
+         ("global-7500", "midnight-gold"), ("citation", "white-red"))
+DETAIL = 0.2  # they are only about 60 pixels long
+
+
+def _encode(linear: np.ndarray) -> np.ndarray:
+    """sRGB from 0 to 255."""
+    return np.round(255 * np.where(linear <= 0.0031308, linear * 12.92, 1.055 * linear ** (1 / 2.4) - 0.055))
+
+
+def _jpeg(image: Image.Image, quality: int) -> bytes:
+    out = io.BytesIO()
+    image.save(out, "JPEG", quality=quality, progressive=True)
+    return out.getvalue()
+
+
+@lru_cache(maxsize=1)
+def earth(base: Path) -> bytes:
+    with Image.open(base) as image:
+        return _jpeg(image.convert("RGB").resize(EARTH_SIZE, Image.Resampling.LANCZOS), 88)
+
+
+@lru_cache(maxsize=1)
+def stars(path: Path) -> bytes:
+    """The sky does not move in the background, so a section of the map is enough."""
+    levels = np.arange(256) / 255
+    linear = np.where(levels <= 0.04045, levels / 12.92, ((levels + 0.055) / 1.055) ** 2.4)
+    table = _encode(np.clip(linear ** STAR_GAMMA * STAR_GAIN, 0, 1)).astype(int).tolist()
+    with Image.open(path) as image:
+        box = [round(side * part) for side, part in zip(image.size * 2, STARS_BOX)]
+        return _jpeg(image.convert("RGB").crop(box).point(table * 3), 85)
+
+
+@lru_cache(maxsize=1)
+def planes() -> list[dict[str, str]]:
+    """Per aircraft the little-endian buffers for WebGL: int16 positions, uint8 sRGB colours, uint16 triangles."""
+    def pack(values: np.ndarray, kind: str) -> str:
+        return b64encode(values.astype(kind).tobytes()).decode()
+
+    fleet = []
+    for model, livery in FLEET:
+        vertices, quads, colors = build(model, livery, DETAIL)
+        fleet.append({"positions": pack(vertices * 32767 / 1.1, "<i2"), "colors": pack(_encode(colors), "u1"),
+                      "triangles": pack(quads[:, [0, 1, 2, 0, 2, 3]], "<u2")})
+    return fleet

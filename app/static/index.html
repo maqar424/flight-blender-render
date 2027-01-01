@@ -4,25 +4,41 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Flight Render</title>
-<link rel="icon" href="data:,">
+<link rel="icon" href="/static/favicon.png" sizes="48x48">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml" sizes="any">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <style>
-  :root { color-scheme: dark; }
-  body { font: 16px/1.5 system-ui, sans-serif; background: #0b1020; color: #e6eaf2; max-width: 760px;
+  :root { color-scheme: dark; background: #0b1020; }
+  #sky { position: fixed; inset: 0; z-index: -1; width: 100%; height: 100lvh; display: none;
+         background: #000 url(/background/stars.jpg) center / cover; }
+  .space #sky { display: block; }
+  .space { --panel: #151c31c0; --field: #0b1020b0; --card: #2a3656b0; --soft: #b9c3da; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+  #space { appearance: none; flex: none; display: inline-block; width: 2.6rem; height: 1.4rem; margin: 0 0 0 .5rem;
+           padding: 0; border: 0; border-radius: 1rem; background: #3a4666; vertical-align: middle; cursor: pointer; }
+  #space::before { content: ""; display: block; width: 1rem; height: 1rem; margin: .2rem; border-radius: 50%;
+                   background: #e6eaf2; transition: translate .15s; }
+  #space:checked { background: #ffa62b; }
+  #space:checked::before { translate: 1.2rem; }
+  #space:focus-visible { outline: 2px solid #e6eaf2; outline-offset: 2px; }
+  .space :is(h1, header label, footer) { text-shadow: 0 0 .3em #000, 0 0 .8em #000; }
+  header label { margin: 0; font-size: .9rem; white-space: nowrap; cursor: pointer; }
+  body { font: 16px/1.5 system-ui, sans-serif; color: #e6eaf2; max-width: 760px;
          margin: 0 auto; padding: 2rem 1rem; }
-  form, section { background: #151c31; border-radius: 10px; padding: 1.25rem; margin-bottom: 1rem; }
+  form, section { background: var(--panel, #151c31); border-radius: 10px; padding: 1.25rem; margin-bottom: 1rem; }
   label { display: block; margin-bottom: 1rem; }
   input:not([type=file]), select { display: block; width: 100%; box-sizing: border-box; padding: .5rem; font: inherit;
-         background: #0b1020; color: inherit; border: 1px solid #3a4666; border-radius: 6px; margin-top: .25rem; }
+         background: var(--field, #0b1020); color: inherit; border: 1px solid #3a4666; border-radius: 6px; margin-top: .25rem; }
   fieldset { border: 0; padding: 0; margin: 0 0 1rem; display: flex; gap: 1rem; flex-wrap: wrap; }
   [hidden] { display: none !important; }
   fieldset label { flex: 1 1 8rem; margin: 0; }
-  fieldset p { flex-basis: 100%; margin: 0; color: #97a3be; font-size: .85rem; }
+  fieldset p { flex-basis: 100%; margin: 0; color: var(--soft, #97a3be); font-size: .85rem; }
   .cards { border: 0; padding: 0; margin: 0 0 1rem; display: grid; gap: .75rem;
            grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); }
   #planes { grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr)); }
   .cards legend { padding: 0; margin-bottom: .25rem; }
   .cards label { margin: 0; padding: .5rem; text-align: center; font-size: .9rem; cursor: pointer;
-                 background: #2a3656; border: 2px solid transparent; border-radius: 8px; }
+                 background: var(--card, #2a3656); border: 2px solid transparent; border-radius: 8px; }
   .cards label:has(:checked) { border-color: #ffa62b; }
   .cards label:has(:focus-visible) { outline: 2px solid #e6eaf2; outline-offset: 2px; }
   .cards input { position: absolute; opacity: 0; width: 1px; height: 1px; padding: 0; margin: 0; }
@@ -32,17 +48,23 @@
            background: #ffa62b; color: #1a1200; cursor: pointer; }
   button:disabled { opacity: .5; cursor: default; }
   progress { width: 100%; }
-  video { display: block; max-width: 100%; max-height: 80vh; margin: 0 auto; border-radius: 6px; }
+  video, #frame { display: block; max-width: 100%; max-height: 80vh; margin: 0 auto; border-radius: 6px; }
   h2 { margin: 0; font-size: 1.2rem; }
-  small { color: #97a3be; }
+  #frame { width: auto; height: auto; }
+  video { background: #000; }
+  small { color: var(--soft, #97a3be); }
   pre { overflow: auto; max-height: 20rem; font-size: .8rem; }
   a { color: #ffc46b; }
   .error { color: #ff9c9c; }
-  footer { color: #97a3be; font-size: .85rem; }
+  footer { color: var(--soft, #97a3be); font-size: .85rem; }
 </style>
 </head>
 <body>
-<h1>Flight Render</h1>
+<canvas id="sky" aria-hidden="true"></canvas>
+<header>
+  <h1>Flight Render</h1>
+  <label>Weltraum <input type="checkbox" id="space" role="switch"></label>
+</header>
 <form id="form">
   <label>Flugdaten von Flightradar24 (KML, CSV oder beide)
     <input type="file" name="file" accept=".csv,.kml" multiple required>
@@ -88,6 +110,7 @@
   <h2 id="title" hidden></h2>
   <p id="message" role="status"></p>
   <progress id="bar" max="1" value="0"></progress>
+  <img id="frame" alt="Zuletzt gerendertes Bild" hidden>
   <details id="details" hidden><summary>Log</summary><pre id="log"></pre></details>
   <div id="result" hidden>
     <video id="video" controls loop playsinline></video>
@@ -161,6 +184,17 @@ function show(text, error = false) {
 
 function finish() {
   button.disabled = false;
+  $("frame").hidden = true;
+}
+
+// Exchange the picture only when the next one is complete, so that nothing flickers.
+async function showFrame(job) {
+  const next = new Image();
+  next.src = `/jobs/${job.id}/frame.jpg?n=${job.frame}`;
+  try { await next.decode(); } catch { return; }
+  if (!button.disabled) return;  // finished in the meantime
+  $("frame").src = next.src;
+  $("frame").hidden = false;
 }
 
 async function poll(id) {
@@ -190,11 +224,13 @@ async function poll(id) {
     $("log").textContent = job.log_tail;
     return finish();
   }
+  if (job.frame) showFrame(job);
   setTimeout(poll, 2000, id);
 }
 
 function watch(id) {
   button.disabled = true;
+  $("frame").hidden = true;
   $("result").hidden = $("details").hidden = true;
   $("video").removeAttribute("src");
   poll(id);
@@ -219,6 +255,30 @@ $("form").addEventListener("submit", async event => {
     finish();
   }
 });
+
+// The background is loaded only if it is switched on. The choice is kept in the browser.
+let sky;
+
+async function applySpace() {
+  const wanted = $("space").checked;
+  document.documentElement.classList.toggle("space", wanted);
+  try {
+    if (wanted) sky ??= import("/static/background.js").then(module => module.create($("sky")));
+    (await sky)?.($("space").checked);
+  } catch (error) {  // no WebGL, or the textures are still being downloaded
+    console.warn("No background:", error);
+    sky = undefined;
+    $("space").checked = false;
+    document.documentElement.classList.remove("space");
+  }
+}
+
+$("space").checked = localStorage.getItem("space") !== "off";
+$("space").addEventListener("change", () => {
+  localStorage.setItem("space", $("space").checked ? "on" : "off");
+  applySpace();
+});
+applySpace();
 
 if (/^#[0-9a-f-]{36}$/.test(location.hash)) watch(location.hash.slice(1));
 </script>

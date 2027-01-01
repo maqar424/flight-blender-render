@@ -7,17 +7,19 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from render.planes import catalog, choose
 
+from . import background
 from .config import Settings, check_fps, check_size
 from .jobs import Job, JobManager
 
 cfg = Settings()
 manager = JobManager(cfg)
 STATIC = Path(__file__).parent / "static"
+ONE_DAY = {"Cache-Control": "max-age=86400"}
 
 
 @asynccontextmanager
@@ -41,7 +43,8 @@ def status(job: Job) -> dict:
     return {"id": job.id, "title": job.title, "filename": job.filename,
             "width": job.width, "height": job.height, "fps": job.fps,
             "plane": job.plane, "livery": job.livery, "state": job.state,
-            "progress": job.progress, "message": job.message, "log_tail": job.log_tail,
+            "progress": job.progress, "frame": manager.frames.get(job.id, 0),
+            "message": job.message, "log_tail": job.log_tail,
             "video": f"/jobs/{job.id}/video.mp4" if job.state == "done" else None}
 
 
@@ -53,6 +56,22 @@ def index() -> FileResponse:
 @app.get("/config")
 def config() -> dict:
     return {"width": cfg.width, "height": cfg.height, "fps": cfg.fps, "planes": catalog()}
+
+
+@app.get("/background/{name}.jpg")
+def background_picture(name: Literal["earth", "stars"]) -> Response:
+    try:
+        picture = (background.earth(cfg.earth_path / "base.png") if name == "earth"
+                   else background.stars(cfg.stars_path))
+    except FileNotFoundError as exc:
+        raise HTTPException(404, "Die Textur ist noch nicht geladen.") from exc
+    return Response(picture, media_type="image/jpeg", headers=ONE_DAY)
+
+
+@app.get("/background/planes")
+def background_planes(response: Response) -> list[dict[str, str]]:
+    response.headers.update(ONE_DAY)
+    return background.planes()
 
 
 @app.post("/jobs", status_code=202)
@@ -97,6 +116,15 @@ def video(job_id: UUID, download: bool = False) -> FileResponse:
         raise HTTPException(404, "Das Video ist noch nicht fertig.")
     return FileResponse(path, media_type="video/mp4", filename=f"{job.title or Path(job.filename).stem}.mp4",
                         content_disposition_type="attachment" if download else "inline")
+
+
+@app.get("/jobs/{job_id}/frame.jpg")
+def frame(job_id: UUID) -> Response:
+    """The newest rendered frame, reduced in size."""
+    picture = manager.live_picture(get_job(job_id).id)
+    if picture is None:
+        raise HTTPException(404, "Gerade gibt es kein Bild.")
+    return Response(picture, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/jobs/{job_id}/log.txt")

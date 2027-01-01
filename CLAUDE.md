@@ -48,7 +48,8 @@ Browser ◀─download── /jobs/{id}/video.mp4
 │   ├── texture.py       # Erdtextur pro Job aus den NASA-Dateien zuschneiden
 │   ├── airports.py      # Land und deutscher Stadtname zu einem Flughafen
 │   ├── jobs.py          # Queue, Worker, Blender/ffmpeg-Aufrufe
-│   └── static/index.html
+│   ├── background.py    # kleine Texturen und grobe Flugzeugmodelle für den Seitenhintergrund
+│   └── static/          # index.html, background.js (WebGL), Favicon, Vorschaubilder
 ├── render/
 │   ├── scene.py         # bpy-Skript: Szene bauen, animieren, Frames rendern
 │   ├── planes.py        # Flugzeugmodelle und Lackierungen (ohne bpy)
@@ -166,7 +167,10 @@ Timestamp,UTC,Callsign,Position,Altitude,Speed,Direction
 ## Frontend
 
 - Eine statische Seite: Datei-Upload (CSV/KML), optional Felder „Titel“ und „Qualität (Preview/Full)“, Button „Rendern“.
-- Danach Fortschrittsanzeige (Polling alle 2 s), am Ende `<video>`-Player + Download-Link. Kein Framework nötig.
+- Danach Fortschrittsanzeige (Polling alle 2 s) mit dem zuletzt gerenderten Bild (`GET /jobs/{id}/frame.jpg`, verkleinert), am Ende
+  an derselben Stelle `<video>`-Player + Download-Link. Kein Framework nötig.
+- Hintergrund: langsam drehende Erde vor Sternen, 5 Flugzeuge kreisen darum (`background.js`, reines WebGL 2 ohne Bibliothek).
+  Dezent halten. Abschaltbar per Schalter „Weltraum“, dann schlichter dunkler Hintergrund; ebenso, wenn WebGL oder die Texturen fehlen.
 
 ## Konventionen
 
