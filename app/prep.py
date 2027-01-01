@@ -14,7 +14,7 @@ REFERENCE_KM = 10_260  # FRA-SIN, renders as 10 s
 MAX_JUMP_KM, JUMP_WINDOW_S = 50, 60
 MIN_ROUTE_KM = 5
 POINTS = 1000
-PREVIEW_SIDE = 1280
+PREVIEW_SIDE, PREVIEW_FPS = 1280, 30
 SAME_FLIGHT_KM, SAME_FLIGHT_S = 20, 600
 
 
@@ -126,20 +126,25 @@ def output_size(width: int, height: int, preview: bool) -> tuple[int, int]:
 
 
 def prepare(track: Track, cfg: Settings, title: str = "", preview: bool = False,
-            size: tuple[int, int] | None = None, info: FlightInfo = FlightInfo()) -> dict[str, Any]:
+            size: tuple[int, int] | None = None, info: FlightInfo = FlightInfo(),
+            fps: int | None = None) -> dict[str, Any]:
     track = clean(track)
     dist = route_km(track)
     if dist < MIN_ROUTE_KM:
         raise ParseError(f"Die Route ist zu kurz ({dist:.1f} km), nötig sind mindestens {MIN_ROUTE_KM} km.")
     duration = duration_s(dist, cfg)
-    frames = max(2, round(duration * cfg.fps))
+    fps = fps or cfg.fps
+    if preview:
+        fps = min(fps, PREVIEW_FPS)
+    frames = max(2, round(duration * fps))
     width, height = output_size(*(size or (cfg.width, cfg.height)), preview)
     return {
         "title": title,
         "distance_km": round(dist, 1),
         "duration_s": round(duration, 3),
+        "start_hold_s": cfg.start_hold_s,
         "hold_s": cfg.hold_s,
-        "fps": cfg.fps,
+        "fps": fps,
         "frames": frames,
         "width": width,
         "height": height,
@@ -149,6 +154,7 @@ def prepare(track: Track, cfg: Settings, title: str = "", preview: bool = False,
         "cycles_samples": min(16, cfg.cycles_samples) if preview else cfg.cycles_samples,
         "eevee_samples": 16 if preview else 32,
         "texture": str(cfg.texture_path),
+        "stars": str(cfg.stars_path),
         "labels": [] if not info.origin else [info.origin, info.destination],
         "points": build_path(track, cfg.alt_exaggeration).round(7).tolist(),
         "progress": ease(frames).round(6).tolist(),

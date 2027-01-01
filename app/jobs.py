@@ -37,6 +37,7 @@ class Job:
     preview: bool = False
     width: int | None = None  # None only in jobs from before sizes were selectable
     height: int | None = None
+    fps: int | None = None
     state: str = "queued"
     progress: float = 0.0
     message: str = "Wartet auf den Start"
@@ -58,12 +59,13 @@ class JobManager:
     def folder(self, job_id: str) -> Path:
         return self.root / job_id
 
-    def create(self, files: dict[str, bytes], title: str, preview: bool, size: tuple[int, int]) -> Job:
+    def create(self, files: dict[str, bytes], title: str, preview: bool, size: tuple[int, int],
+               fps: int) -> Job:
         """files: name -> content, at most one per type."""
         # The KML holds everything the CSV does and more, so it represents the job.
         filename = max(files, key=lambda name: name.lower().endswith(".kml"))
         job = Job(id=str(uuid.uuid4()), filename=filename, title=title, preview=preview,
-                  width=size[0], height=size[1])
+                  width=size[0], height=size[1], fps=fps)
         folder = self.folder(job.id)
         folder.mkdir()
         for name, data in files.items():
@@ -131,7 +133,7 @@ class JobManager:
         if not job.title:
             self._update(job, title=info.title)
         spec = prepare(tracks.get(".kml") or tracks[".csv"], self.cfg, job.title, job.preview,
-                       (job.width, job.height), info)
+                       (job.width, job.height), info, job.fps)
         (folder / "job.json").write_text(json.dumps(spec))
 
         started = time.monotonic()
@@ -146,7 +148,7 @@ class JobManager:
         self._update(job, state="done", progress=1.0, message="Fertig")
 
     def _ensure_texture(self, log) -> None:
-        if self.cfg.texture_path.is_file():
+        if self.cfg.texture_path.is_file() and self.cfg.stars_path.is_file():
             return
         code = self._stream([sys.executable, str(ROOT / "scripts" / "fetch_texture.py")], log)[0]
         if code != 0:
@@ -175,7 +177,8 @@ class JobManager:
         code, _ = self._stream([
             self.cfg.ffmpeg_bin, "-y", "-hide_banner", "-nostats", "-framerate", str(spec["fps"]),
             "-i", str(folder / "frames" / "%04d.png"),
-            "-vf", f"tpad=stop_mode=clone:stop_duration={spec['hold_s']},"
+            "-vf", f"tpad=start_mode=clone:start_duration={spec['start_hold_s']}:"
+                   f"stop_mode=clone:stop_duration={spec['hold_s']},"
                    "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
             "-c:v", "libx264", "-crf", "20", "-preset", "medium",
             "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",

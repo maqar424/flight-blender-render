@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from app.config import Settings, check_size
+from app.config import Settings, check_fps, check_size
 from app.parse import ParseError, Track, parse_file, parse_kml, parse_kml_info
 from app.prep import build_path, clean, ease, prepare, same_flight, to_unit
 from kml import fr24_kml
@@ -102,6 +102,20 @@ def test_valid_sizes(size):
 def test_invalid_sizes(size):
     with pytest.raises(ValueError):
         check_size(*size)
+
+
+@pytest.mark.parametrize("fps,preview,expected", [
+    (30, False, 30), (60, False, 60), (120, False, 120), (120, True, 30), (24, True, 24), (None, False, 30)])
+def test_fps(fps, preview, expected):
+    job = prepare(load("fra-sin.csv"), Settings(), preview=preview, fps=fps)
+    assert job["fps"] == expected
+    assert job["frames"] == len(job["progress"]) == round(job["duration_s"] * expected)
+
+
+@pytest.mark.parametrize("fps", [0, -30, 121])
+def test_invalid_fps(fps):
+    with pytest.raises(ValueError):
+        check_fps(fps)
 
 
 def test_env_example_in_sync(monkeypatch):
