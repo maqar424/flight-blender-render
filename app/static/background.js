@@ -8,7 +8,11 @@ const TAN = Math.tan(Math.asin(ATMOSPHERE / DISTANCE)) / EARTH_HEIGHT;  // half 
 const TILT = 0.38, ROLL = -0.2;  // north pole towards the viewer and to the side
 const START_LON = 0.3;           // Europe and Africa
 const EARTH_TURN = 2 * Math.PI / 240;  // per second
-const PLANE_SIZE = 0.065;        // half the length, in earth radii
+const PLANE_SIZE = 0.085;        // half the length of the largest aircraft, in earth radii
+const SKY_TILES = 8;             // of the ring of stars, as in app/background.py
+const SKY_START = 0.66;          // part of the ring that is in the middle first: the Milky Way is on the right
+const SKY_TURN = 1 / (90 * 60);  // rounds per second
+const SKY_FADE = 1.5;            // seconds, when the stars are loaded
 // One per aircraft in app/background.py: inclination of the orbit, height, seconds per orbit. The rest is random.
 const ORBITS = [[0.35, 1.10, 150], [-0.6, 1.07, 130], [1.1, 1.08, 120], [-0.15, 1.13, 110], [0.8, 1.06, 140]];
 
@@ -24,11 +28,33 @@ const vec3 SUN = normalize(vec3(-0.45, 0.45, 0.8));
 vec3 encode(vec3 c) { return mix(12.92 * c, 1.055 * pow(max(c, 1e-5), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
 `;
 
-const EARTH_VERTEX = `#version 300 es
+const FULL_VERTEX = `#version 300 es
 out vec2 corner;
 void main() {
   corner = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4.0 - 1.0;  // one triangle that covers everything
   gl_Position = vec4(corner, 0, 1);
+}`;
+
+// The sky is a ring without beginning or end, in tiles that overlap by one column on each side.
+const SKY_FRAGMENT = `#version 300 es
+precision highp float;
+precision highp sampler2DArray;
+uniform sampler2DArray map;
+uniform float left, scale, strength;  // left edge and size of a pixel, in columns of the map
+out vec4 color;
+
+vec3 stars(vec2 at) {
+  vec2 size = vec2(textureSize(map, 0));
+  float width = size.x - 2.0;
+  float x = mod(at.x, width * ${SKY_TILES.toFixed(1)}), tile = floor(x / width);
+  return texture(map, vec3((x - tile * width + 1.0) / size.x, 1.0 - at.y / size.y, tile)).rgb;
+}
+
+void main() {
+  vec2 at = vec2(left, 0) + gl_FragCoord.xy * scale;
+  float d = 0.25 * scale;  // four samples, otherwise small stars flicker while they move
+  vec3 sum = stars(at + vec2(-d, -d)) + stars(at + vec2(d, -d)) + stars(at + vec2(-d, d)) + stars(at + vec2(d, d));
+  color = vec4(sum / 4.0 * strength, 1);
 }`;
 
 const EARTH_FRAGMENT = COMMON + `
@@ -148,7 +174,18 @@ function mesh(gl, plane) {
   return {array, count: triangles.length / 2};
 }
 
-function texture(gl, image) {
+function skyTexture(gl, tiles) {
+  const result = gl.createTexture(), target = gl.TEXTURE_2D_ARRAY;
+  gl.bindTexture(target, result);
+  gl.texStorage3D(target, 1, gl.RGBA8, tiles[0].width, tiles[0].height, tiles.length);
+  tiles.forEach((tile, index) =>
+    gl.texSubImage3D(target, 0, 0, 0, index, tile.width, tile.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, tile));
+  gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+}
+
+function earthTexture(gl, image) {
   gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, image);
   gl.generateMipmap(gl.TEXTURE_2D);
@@ -186,13 +223,13 @@ function flash(seconds, every, count = 1) {
   return 0;
 }
 
-function planePlace([inclination, radius, period, direction, start], seconds) {
+function planePlace([inclination, radius, period, direction, start], seconds, size = 1) {
   const angle = 2 * Math.PI * (seconds / period + start), [si, ci] = [Math.sin(inclination), Math.cos(inclination)];
   const a = [Math.cos(direction), 0, Math.sin(direction)], b = [-a[2] * ci, si, a[0] * ci];
   const up = a.map((v, i) => v * Math.cos(angle) + b[i] * Math.sin(angle));
   const nose = a.map((v, i) => b[i] * Math.cos(angle) - v * Math.sin(angle));
   const right = [0, 1, 2].map(i => nose[(i + 1) % 3] * up[(i + 2) % 3] - nose[(i + 2) % 3] * up[(i + 1) % 3]);
-  return [right, nose, up].flatMap(axis => [...axis.map(v => v * PLANE_SIZE), 0]).concat(up.map(v => v * radius), 1);
+  return [right, nose, up].flatMap(axis => [...axis.map(v => v * PLANE_SIZE * size), 0]).concat(up.map(v => v * radius), 1);
 }
 
 async function load(url) {
@@ -201,28 +238,43 @@ async function load(url) {
   return response;
 }
 
+const picture = url => load(url).then(response => response.blob()).then(createImageBitmap);
+
 /** Load everything and return a function that switches the animation on or off. */
 export async function create(canvas) {
   const gl = canvas.getContext("webgl2", {antialias: true, powerPreference: "low-power"});
   if (!gl) throw new Error("WebGL 2 is not available");
   const [image, planes] = await Promise.all([
-    load("/background/earth.jpg").then(r => r.blob()).then(createImageBitmap),
+    picture("/background/earth.jpg"),
     load("/background/planes").then(r => r.json()),
   ]);
 
   const orbits = randomOrbits(), delays = orbits.map(() => 10 * Math.random());  // not all flash together
-  let earth, plane, light, fleet;
+  let sky, earth, plane, light, fleet, tiles, fadeStart;
   function setup() {
-    earth = program(gl, EARTH_VERTEX, EARTH_FRAGMENT);
+    sky = program(gl, FULL_VERTEX, SKY_FRAGMENT);
+    earth = program(gl, FULL_VERTEX, EARTH_FRAGMENT);
     plane = program(gl, PLANE_VERTEX, PLANE_FRAGMENT);
     light = program(gl, LIGHT_VERTEX, LIGHT_FRAGMENT);
     fleet = planes.map(data => mesh(gl, data));
-    texture(gl, image);
+    earthTexture(gl, image);
+    if (tiles) skyTexture(gl, tiles);
   }
   setup();
 
-  function drawLights(index, place, height, seconds, still) {
-    const {lights: [left, right, tail, top, bottom], flashes} = planes[index], time = seconds + delays[index];
+  function drawSky(width, height, seconds, still) {
+    const rows = tiles[0].height, scale = rows / height, columns = SKY_TILES * (tiles[0].width - 2);
+    fadeStart ??= seconds;
+    gl.useProgram(sky.program);
+    gl.uniform1f(sky.scale, scale);
+    gl.uniform1f(sky.left, ((SKY_START + SKY_TURN * seconds) % 1) * columns - width / 2 * scale);
+    gl.uniform1f(sky.strength, still ? 1 : Math.min(1, (seconds - fadeStart) / SKY_FADE));
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  function drawLights(index, place, windowHeight, seconds, still) {
+    const {lights: [left, right, tail, top, bottom], flashes, size: planeSize} = planes[index];
+    const time = seconds + delays[index], height = windowHeight * (0.5 + 0.5 * planeSize);
     const strobe = still ? 0 : flash(time, STROBE_EVERY, flashes), beacon = still ? 0 : flash(time, BEACON_EVERY);
     // The fuselage covers one of the two beacons.
     const above = [0, 1, 2].reduce((sum, i) => sum + place[8 + i] * ((i === 2 ? DISTANCE : 0) - place[12 + i]), 0);
@@ -249,15 +301,19 @@ export async function create(canvas) {
     const halfView = [TAN * width / height, TAN];
 
     gl.disable(gl.DEPTH_TEST);
+    if (tiles) drawSky(width, height, seconds, still);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(earth.program);
     gl.uniform2fv(earth.halfView, halfView);
     gl.uniformMatrix3fv(earth.turn, false, earthTurn(seconds));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
+    gl.disable(gl.BLEND);
     gl.enable(gl.DEPTH_TEST);
     gl.useProgram(plane.program);
     gl.uniform2fv(plane.halfView, halfView);
-    const places = orbits.map(orbit => planePlace(orbit, seconds));
+    const places = orbits.map((orbit, index) => planePlace(orbit, seconds, planes[index].size));
     fleet.forEach(({array, count}, index) => {
       gl.uniformMatrix4fv(plane.place, false, places[index]);
       gl.bindVertexArray(array);
@@ -267,7 +323,6 @@ export async function create(canvas) {
 
     gl.disable(gl.DEPTH_TEST);
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(light.program);
     gl.uniform2fv(light.halfView, halfView);
     places.forEach((place, index) => drawLights(index, place, height, seconds, still));
@@ -289,5 +344,12 @@ export async function create(canvas) {
   canvas.addEventListener("webglcontextrestored", () => { setup(); show(); });
   calm.addEventListener("change", () => show());
   addEventListener("resize", () => show());
+
+  // The stars are by far the largest part, so the earth does not wait for them.
+  Promise.all(Array.from({length: SKY_TILES}, (_, index) => picture(`/background/sky/${index}.jpg`))).then(loaded => {
+    tiles = loaded;
+    if (!gl.isContextLost()) skyTexture(gl, tiles);
+    show();
+  }).catch(error => console.warn("No stars:", error));
   return show;
 }

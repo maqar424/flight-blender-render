@@ -123,7 +123,7 @@ unter 2. Mit dem Default belegt ein Langstrecken-Render in 4K etwa 6,5 GB. Auf k
 
 Während des Renderns zeigt die Seite etwa alle zwei Sekunden das zuletzt fertige Bild, am Ende steht dort das Video.
 
-Im Hintergrund dreht sich die Erde, umkreist von fünf Flugzeugen, die bei jedem Laden woanders starten. Ihre Lichter
+Im Hintergrund dreht sich die Erde vor einem sehr langsam ziehenden Sternenhimmel, umkreist von fünf Flugzeugen, die bei jedem Laden woanders starten. Ihre Lichter
 arbeiten wie in echt: links Rot und rechts Grün leuchten dauerhaft, geblinkt wird in Weiß an den Flügelspitzen (bei Airbus
 doppelt) und in Rot am Rumpf. Das zeichnet der Browser selbst (WebGL 2), den Server kostet es
 nichts. Der Schalter „Weltraum“ oben rechts schaltet es ab, der Browser merkt sich die Wahl. Ist im Betriebssystem „Bewegung

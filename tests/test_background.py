@@ -41,8 +41,22 @@ def test_textures(tmp_path):
     earth = opened(background.earth(tmp_path / "base.png"))
     assert earth.size == background.EARTH_SIZE and np.allclose(earth.getpixel((9, 9)), (10, 60, 120), atol=3)
     Image.new("RGB", (1600, 800), (60, 60, 60)).save(tmp_path / "stars.jpg")
-    stars = opened(background.stars(tmp_path / "stars.jpg"))
-    assert stars.size == (256, 144) and stars.getpixel((9, 9))[0] > 60  # 16:9 and brighter than the map
+    sky = opened(background.sky(tmp_path / "stars.jpg", background.SKY_TILES - 1))
+    assert sky.size == (202, 144) and sky.getpixel((9, 9))[0] > 60  # brighter than the map
+
+
+def test_sky_has_no_beginning():
+    strip = np.random.default_rng(1).integers(0, 255, (4, 80, 3))
+    tiles = background.split_ring(strip)
+    np.testing.assert_array_equal(np.concatenate([tile[:, 1:-1] for tile in tiles], axis=1), strip)
+    for tile, following in zip(tiles, tiles[1:] + tiles[:1]):  # also from the last one to the first one
+        np.testing.assert_array_equal(tile[:, -2:], following[:, :2])
+
+
+def test_aircraft_differ_in_size():
+    size = {model: plane["size"] for (model, _), plane in zip(background.FLEET, json.loads(background.planes()))}
+    assert size["b747-8"] == pytest.approx(1, abs=0.02) and size["a340-600"] == pytest.approx(1, abs=0.02)
+    assert 0.3 < size["citation"] < 0.45 < size["global-7500"] < size["a320"] < 0.7
 
 
 def test_live_picture(tmp_path):

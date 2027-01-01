@@ -8,7 +8,8 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi import Path as PathParam
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from render.planes import catalog, choose
@@ -74,14 +75,19 @@ def config() -> dict:
     return {"width": cfg.width, "height": cfg.height, "fps": cfg.fps, "planes": catalog()}
 
 
-@app.get("/background/{name}.jpg")
-def background_picture(name: Literal["earth", "stars"], request: Request) -> Response:
-    try:
-        picture = (background.earth(cfg.earth_path / "base.png") if name == "earth"
-                   else background.stars(cfg.stars_path))
-    except FileNotFoundError as exc:
-        raise HTTPException(404, "Die Textur ist noch nicht geladen.") from exc
-    return revalidated(request, picture, "image/jpeg")
+@app.exception_handler(FileNotFoundError)
+def missing_file(*_) -> JSONResponse:
+    return JSONResponse({"detail": "Die Datei gibt es (noch) nicht."}, 404)
+
+
+@app.get("/background/earth.jpg")
+def background_earth(request: Request) -> Response:
+    return revalidated(request, background.earth(cfg.earth_path / "base.png"), "image/jpeg")
+
+
+@app.get("/background/sky/{tile}.jpg")
+def background_sky(request: Request, tile: int = PathParam(ge=0, lt=background.SKY_TILES)) -> Response:
+    return revalidated(request, background.sky(cfg.stars_path, tile), "image/jpeg")
 
 
 @app.get("/background/planes")
