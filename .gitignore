@@ -1,0 +1,9 @@
+.env
+.claude/settings.local.json
+data/
+assets/
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+*.blend1

@@ -1,0 +1,5 @@
+# LF erzwingen: das Repo wird unter Windows bearbeitet, läuft aber unter Linux
+* text=auto eol=lf
+*.jpg binary
+*.png binary
+*.mp4 binary
