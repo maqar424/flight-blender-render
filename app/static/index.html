@@ -13,14 +13,17 @@
          background: #000; }
   .space #sky { display: block; }
   .space { --panel: #151c31c0; --field: #0b1020b0; --card: #2a3656b0; --soft: #b9c3da; }
-  header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-  #space { appearance: none; flex: none; display: inline-block; width: 2.6rem; height: 1.4rem; margin: 0 0 0 .5rem;
+  :root:not(.space) #spotting-label, .spotting :is(form, section, footer, #space-label) { display: none; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
+  h1 { flex: none; font-size: clamp(1.2rem, 6.5vw, 2rem); }
+  #switches { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .4rem 1.5rem; }
+  header input[role=switch] { appearance: none; display: inline-block; width: 2.6rem; height: 1.4rem; margin: 0 0 0 .5rem;
            padding: 0; border: 0; border-radius: 1rem; background: #3a4666; vertical-align: middle; cursor: pointer; }
-  #space::before { content: ""; display: block; width: 1rem; height: 1rem; margin: .2rem; border-radius: 50%;
-                   background: #e6eaf2; transition: translate .15s; }
-  #space:checked { background: #ffa62b; }
-  #space:checked::before { translate: 1.2rem; }
-  #space:focus-visible { outline: 2px solid #e6eaf2; outline-offset: 2px; }
+  [role=switch]::before { content: ""; display: block; width: 1rem; height: 1rem; margin: .2rem; border-radius: 50%;
+                          background: #e6eaf2; transition: translate .15s; }
+  header input[role=switch]:checked { background: #ffa62b; }
+  [role=switch]:checked::before { translate: 1.2rem; }
+  [role=switch]:focus-visible { outline: 2px solid #e6eaf2; outline-offset: 2px; }
   .space :is(h1, header label, footer) { text-shadow: 0 0 .3em #000, 0 0 .8em #000; }
   header label { margin: 0; font-size: .9rem; white-space: nowrap; cursor: pointer; }
   body { font: 16px/1.5 system-ui, sans-serif; color: #e6eaf2; max-width: 760px;
@@ -63,7 +66,10 @@
 <canvas id="sky" aria-hidden="true"></canvas>
 <header>
   <h1>Flight Render</h1>
-  <label>Weltraum <input type="checkbox" id="space" role="switch"></label>
+  <div id="switches">
+    <label id="space-label">Weltraum <input type="checkbox" id="space" role="switch" autocomplete="off"></label>
+    <label id="spotting-label">Plane Spotting <input type="checkbox" id="spotting" role="switch" autocomplete="off"></label>
+  </div>
 </header>
 <form id="form">
   <label>Flugdaten von Flightradar24 (KML, CSV oder beide)
@@ -256,7 +262,7 @@ $("form").addEventListener("submit", async event => {
   }
 });
 
-// The background is loaded only if it is switched on. The choice is kept in the browser.
+// The background is off at first and loaded only when it is switched on.
 let sky;
 
 async function applySpace() {
@@ -268,17 +274,15 @@ async function applySpace() {
   } catch (error) {  // no WebGL, or the textures are still being downloaded
     console.warn("No background:", error);
     sky = undefined;
-    $("space").checked = false;
-    document.documentElement.classList.remove("space");
+    $("space").checked = $("spotting").checked = false;
+    document.documentElement.classList.remove("space", "spotting");
   }
 }
 
-$("space").checked = localStorage.getItem("space") !== "off";
-$("space").addEventListener("change", () => {
-  localStorage.setItem("space", $("space").checked ? "on" : "off");
-  applySpace();
-});
-applySpace();
+$("space").addEventListener("change", applySpace);
+// Hides everything except the title and this switch, which exists only together with the background.
+$("spotting").addEventListener("change", () =>
+  document.documentElement.classList.toggle("spotting", $("spotting").checked));
 
 if (/^#[0-9a-f-]{36}$/.test(location.hash)) watch(location.hash.slice(1));
 </script>

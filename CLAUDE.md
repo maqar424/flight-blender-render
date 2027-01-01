@@ -169,9 +169,12 @@ Timestamp,UTC,Callsign,Position,Altitude,Speed,Direction
 - Eine statische Seite: Datei-Upload (CSV/KML), optional Felder „Titel“ und „Qualität (Preview/Full)“, Button „Rendern“.
 - Danach Fortschrittsanzeige (Polling alle 2 s) mit dem zuletzt gerenderten Bild (`GET /jobs/{id}/frame.jpg`, verkleinert), am Ende
   an derselben Stelle `<video>`-Player + Download-Link. Kein Framework nötig.
-- Hintergrund: langsam drehende Erde vor Sternen (360°-Streifen der Sternkarte, zieht nahtlos in 90 min einmal herum), 5 Flugzeuge kreisen darum (`background.js`, reines WebGL 2 ohne Bibliothek).
-  Größen nach den echten Maßen, aber abgeschwächt (`SIZE_EXP`). Startpositionen zufällig. Lichter wie in echt: Rot/Grün/Weiß dauerhaft, weiße Strobes und rote Beacons blinken.
-  Dezent halten. Abschaltbar per Schalter „Weltraum“, dann schlichter dunkler Hintergrund; ebenso, wenn WebGL oder die Texturen fehlen.
+- Hintergrund: schlicht dunkel. Der Schalter „Weltraum“ (beim Laden immer aus) zeigt eine langsam drehende Erde vor Sternen
+  (360°-Streifen der Sternkarte, zieht nahtlos in 90 min einmal herum), 5 Flugzeuge kreisen darum (`background.js`, reines WebGL 2
+  ohne Bibliothek). Dezent halten. Fehlen WebGL oder die Texturen, geht der Schalter wieder aus.
+- Flugzeuge dort: Größen nach den echten Maßen, aber abgeschwächt (`SIZE_EXP`), Startpositionen zufällig. Lichter wie in echt:
+  Rot/Grün/Weiß dauerhaft, weiße Strobes und rote Beacons blinken.
+- Nur wenn der Weltraum an ist, gibt es den Schalter „Plane Spotting“: Er blendet alles außer dem Titel und sich selbst aus.
 
 ## Konventionen
 

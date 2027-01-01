@@ -12,6 +12,7 @@ const PLANE_SIZE = 0.085;        // half the length of the largest aircraft, in 
 const SKY_TILES = 8;             // of the ring of stars, as in app/background.py
 const SKY_START = 0.66;          // part of the ring that is in the middle first: the Milky Way is on the right
 const SKY_TURN = 1 / (90 * 60);  // rounds per second
+const SKY_LIGHT = 0.65;          // brightness, 1 = as in the videos
 const SKY_FADE = 1.5;            // seconds, when the stars are loaded
 // One per aircraft in app/background.py: inclination of the orbit, height, seconds per orbit. The rest is random.
 const ORBITS = [[0.35, 1.10, 150], [-0.6, 1.07, 130], [1.1, 1.08, 120], [-0.15, 1.13, 110], [0.8, 1.06, 140]];
@@ -268,7 +269,7 @@ export async function create(canvas) {
     gl.useProgram(sky.program);
     gl.uniform1f(sky.scale, scale);
     gl.uniform1f(sky.left, ((SKY_START + SKY_TURN * seconds) % 1) * columns - width / 2 * scale);
-    gl.uniform1f(sky.strength, still ? 1 : Math.min(1, (seconds - fadeStart) / SKY_FADE));
+    gl.uniform1f(sky.strength, SKY_LIGHT * (still ? 1 : Math.min(1, (seconds - fadeStart) / SKY_FADE)));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
