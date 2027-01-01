@@ -158,5 +158,5 @@ def test_short_flights_are_drawn_lower():
         track = Track(np.arange(3) * 600.0, np.array(lat, float), np.full(3, 8.0), np.array([0, 1e4, 0], float))
         return float(np.linalg.norm(prepare(track, Settings())["points"], axis=1).max() - 1)
 
-    assert height([50, 51, 52]) < 0.3 * 223 / 6371
-    assert height([20, 35, 50]) == pytest.approx(40 * 1e4 / 6_371_000, rel=0.1)
+    assert height([50, 51, 52]) < 0.15 * 223 / 6371
+    assert height([20, 35, 50]) == pytest.approx(20 * 1e4 / 6_371_000, rel=0.1)

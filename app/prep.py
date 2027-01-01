@@ -128,7 +128,7 @@ def output_size(width: int, height: int, preview: bool) -> tuple[int, int]:
     return 2 * round(width * scale / 2), 2 * round(height * scale / 2)
 
 
-MAX_STEEPNESS = 0.3  # highest point of the drawn route relative to its length
+MAX_STEEPNESS = 0.15  # highest point of the drawn route relative to its length
 
 
 def prepare(track: Track, cfg: Settings, title: str = "", preview: bool = False,

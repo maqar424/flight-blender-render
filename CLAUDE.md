@@ -83,8 +83,8 @@ Timestamp,UTC,Callsign,Position,Altitude,Speed,Direction
 4. Resampling auf gleichmäßige Abstände entlang der Route (z. B. 500–2000 Punkte), damit die Animation gleichmäßig läuft
    (Zeit des echten Flugs ist egal, Bewegung soll ruhig sein; optional leichtes Ease-in/out am Anfang/Ende).
 5. Kugelkoordinaten: Erdradius in Blender = 1.0. Position = Einheitsvektor × (1 + alt_m / 6_371_000 × **ALT_EXAGGERATION**).
-   Default `ALT_EXAGGERATION = 40` (11 km Reiseflughöhe → ~7 % über der Oberfläche). Konfigurierbar.
-   Auf kurzen Strecken begrenzt auf 30 % der Routenlänge (`MAX_STEEPNESS`), sonst steigt das Flugzeug wie eine Rakete.
+   Default `ALT_EXAGGERATION = 20` (11 km Reiseflughöhe → ~3,5 % über der Oberfläche). Konfigurierbar.
+   Auf kurzen Strecken begrenzt auf 15 % der Routenlänge (`MAX_STEEPNESS`), sonst steigt das Flugzeug wie eine Rakete.
 6. Dauer: `great_circle_km = haversine(start, ende)` (bzw. Pfadlänge),
    `duration_s = clamp(10 * (dist_km / 10_260) ** DURATION_EXP, MIN_S, MAX_S)`
    mit Defaults `DURATION_EXP = 0.5`, `MIN_S = 4`, `MAX_S = 15`. Referenz: FRA–SIN ≈ 10 260 km → 10 s.
@@ -109,7 +109,7 @@ Timestamp,UTC,Callsign,Position,Altitude,Speed,Direction
   kein Follow-Path-Constraint nötig – direkt keyframen ist robuster).
 - **Fahnen:** An Start und Ziel ein Mast mit wehender Landesflagge, Stadt und IATA-Code (`job["airports"]`), als 3D-Objekte
   mit Schatten. Sie stecken senkrecht im Globus und sind unbewegt (kein Mitdrehen, Neigen oder Skalieren mit der Kamera), nur das
-  Tuch weht. Schild beidseitig beschriftet. Maße und Platzierung in `render/camera.py`, Flaggen in `render/flags/`,
+  Tuch weht. Alle Masten sind gleich hoch. Schild beidseitig beschriftet. Maße und Platzierung in `render/camera.py`, Flaggen in `render/flags/`,
   Tabellen in `app/` (`scripts/build_airports.py`).
 - **Kamera:** Startet nah über dem Abflugort, folgt dem Flugzeug mit Abstand (Blick zur Erdmitte leicht versetzt),
   zoomt im Laufe des Flugs heraus, sodass am Ende die gesamte Route im Bild ist (Distanz aus Ausdehnung der Route ableiten).

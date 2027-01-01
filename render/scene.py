@@ -438,9 +438,9 @@ def add_flag(country: str, side: int, top: float, parent, frames: int, fps: int)
 def add_pin(airport: dict, pin: Pin, side: int, job: dict) -> bpy.types.Object:
     """Pole with flag and name plate on its right (1) or left (-1) side, seen from the front (+z). y points up."""
     obj = add_object("Pin", None)
-    low = pin_free(job["width"] / job["height"]) + pin.raised
+    low = pin_free(job["width"] / job["height"])
     has_flag = (FLAGS / f"{airport['country']}.png").is_file()
-    top = low + (PIN_HEIGHT if has_flag else PLATE_HEIGHT)
+    top = low + PIN_HEIGHT  # also without a flag, all poles have the same height
     white, gold = (0.85, 0.85, 0.85), (1.0, 0.45, 0.03)
     add_round("Pole", [(POLE, -0.02), (POLE, top + 0.008)], white, obj)
     add_round("Knob", ball(0.0075, top + 0.013), gold, obj)

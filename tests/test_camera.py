@@ -81,9 +81,19 @@ def test_pins_stand_upright_on_the_ground(name, aspect):
         assert np.allclose(np.cross(high - low, pin.foot), 0) and (high - low) @ pin.foot > 0  # the pole is vertical
         assert abs(pin.heading @ pin.foot) < 1e-9
         assert pin.foot @ views[-1].up > 0  # and points up in the final picture
-    assert pins[0].size == pins[1].size
+    heights = np.linalg.norm(corners[:, 1], axis=1)
+    assert heights[0] == pytest.approx(heights[1])  # both poles have the same height
 
 
 def test_round_trip_has_one_pin():
     views, points, positions = flight("hop", 1, (0.2,))
     assert len(place_pins(views, points, positions, 1, (0.2,))) == 1
+
+
+@pytest.mark.parametrize("name", ["fra-sin", "cgn-pmi", "pacific"])
+def test_departure_plate_is_never_seen_edge_on(name):
+    views, points, positions = flight(name, 16 / 9, (0.2, 0.2))
+    pin = place_pins(views, points, positions, 16 / 9, (0.2, 0.2))[0]
+    shown = [view for view in views if visible(view, 1.0001 * pin.foot[None])[0]
+             and np.abs(project(view, pin.foot, 16 / 9)).max() < 1]
+    assert min(abs(facing(view, [pin])[0]) for view in shown) > 0.3
