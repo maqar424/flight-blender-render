@@ -39,6 +39,8 @@ class Job:
     width: int | None = None  # None only in jobs from before sizes were selectable
     height: int | None = None
     fps: int | None = None
+    plane: str = ""
+    livery: str = ""
     state: str = "queued"
     progress: float = 0.0
     message: str = "Wartet auf den Start"
@@ -61,12 +63,12 @@ class JobManager:
         return self.root / job_id
 
     def create(self, files: dict[str, bytes], title: str, preview: bool, size: tuple[int, int],
-               fps: int) -> Job:
+               fps: int, plane: tuple[str, str]) -> Job:
         """files: name -> content, at most one per type."""
         # The KML holds everything the CSV does and more, so it represents the job.
         filename = max(files, key=lambda name: name.lower().endswith(".kml"))
         job = Job(id=str(uuid.uuid4()), filename=filename, title=title, preview=preview,
-                  width=size[0], height=size[1], fps=fps)
+                  width=size[0], height=size[1], fps=fps, plane=plane[0], livery=plane[1])
         folder = self.folder(job.id)
         folder.mkdir()
         for name, data in files.items():
@@ -140,7 +142,7 @@ class JobManager:
         if not job.title:
             self._update(job, title=info.title)
         spec = prepare(tracks.get(".kml") or tracks[".csv"], self.cfg, job.title, job.preview,
-                       (job.width, job.height), info, job.fps)
+                       (job.width, job.height), info, job.fps, (job.plane, job.livery))
         (folder / "job.json").write_text(json.dumps(spec))
 
         started = time.monotonic()

@@ -49,7 +49,9 @@ Browser ◀─download── /jobs/{id}/video.mp4
 │   ├── jobs.py          # Queue, Worker, Blender/ffmpeg-Aufrufe
 │   └── static/index.html
 ├── render/
-│   └── scene.py         # bpy-Skript: Szene bauen, animieren, Frames rendern
+│   ├── scene.py         # bpy-Skript: Szene bauen, animieren, Frames rendern
+│   ├── planes.py        # Flugzeugmodelle und Lackierungen (ohne bpy)
+│   └── plane_previews.py # Vorschaubilder für das Formular
 ├── scripts/
 │   ├── check_host.sh    # schon vorhanden: prüft VM, GPU, Docker
 │   ├── fetch_texture.py # Blue Marble und Sternkarte laden
@@ -99,7 +101,8 @@ Timestamp,UTC,Callsign,Position,Altitude,Speed,Direction
   (Deep Star Maps 2020), nur für die Kamera sichtbar.
 - **Route:** Curve-Objekt (POLY) aus den Punkten, `bevel_depth` ~0.003, Emission-Material (z. B. Orange/Gelb).
   Wachsen per Keyframe auf `bevel_factor_end` 0 → 1 (`bevel_factor_mapping_end = 'SPLINE'`).
-- **Flugzeug:** Für den PoC ein einfaches Mesh (kleiner Kegel/Pfeil oder Low-Poly-Flieger aus Primitiven), skaliert ~0.01.
+- **Flugzeug:** 5 Modelle mit je 3 Lackierungen aus `render/planes.py` (reines numpy, Farben als Vertex Colors), im Formular wählbar.
+  Keine Logos. Vorschaubilder in `app/static/planes/` mit `render/plane_previews.py` erzeugen.
   Pro Frame Position aus den Punkten setzen und Ausrichtung entlang Tangente, „oben“ = Normale der Kugel (Keyframes setzen,
   kein Follow-Path-Constraint nötig – direkt keyframen ist robuster).
 - **Kamera:** Startet nah über dem Abflugort, folgt dem Flugzeug mit Abstand (Blick zur Erdmitte leicht versetzt),
