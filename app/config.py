@@ -65,7 +65,7 @@ class Settings:
     max_s: float = _env("MAX_S", "15", float)
     start_hold_s: float = _env("START_HOLD_S", "1", float)
     hold_s: float = _env("HOLD_S", "1", float)
-    alt_exaggeration: float = _env("ALT_EXAGGERATION", "40", float)
+    alt_exaggeration: float = _env("ALT_EXAGGERATION", "20", float)
 
     def __post_init__(self) -> None:
         for name, allowed in (("render_engine", ("eevee", "cycles")), ("gpu_backend", ("", "opengl", "vulkan"))):

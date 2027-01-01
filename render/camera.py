@@ -2,16 +2,24 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import product
 
 import numpy as np
 
 FOV = np.radians(40)  # along the longer image side
 MAX_DIST = 20.0
-# Airport labels have a fixed size on screen: height relative to the shorter image side, distance between
-# point and label relative to the longer one, because the plane sits on the point and scales with it.
-LABEL_HEIGHT = 0.055
-LABEL_GAP = 0.036
-LABEL_ASPECT = 2.3
+# Airport pins: a pole stuck upright in the globe with a flag at the top and a plate with city and code below it, both on
+# the same side. They never move. Measures in units of the shorter image side, about as they appear in the final picture.
+PIN_FREE = 0.055  # lower part of the pole, left to the plane; relative to the longer side, as the plane
+PLATE_HEIGHT, FLAG_HEIGHT, PIN_SPACE = 0.068, 0.07, 0.008
+PIN_HEIGHT = PLATE_HEIGHT + PIN_SPACE + FLAG_HEIGHT
+PIN_START = 0.3  # 0: size on screen as above in the final picture, 1: in the first picture, which is closer
+PIN_HEADINGS = 24  # directions a plate may point to
+PIN_READABLE = 0.7  # plates are at most this narrow in the final picture, 1 is the full width
+TILTS = np.radians(np.arange(50, 5, -5))  # of the camera at the end of a route with pins
+CITY_SIZE = 0.038
+PIN_EDGE = 0.97  # part of the image the pins may fill
+ROUTE_EDGE = 0.8
 
 
 @dataclass
@@ -66,44 +74,155 @@ def visible(view: View, points: np.ndarray) -> np.ndarray:
     return (t >= length) | (closest > 0.999)
 
 
+@dataclass
+class Pin:
+    foot: np.ndarray  # on the ground, also the direction of the pole
+    heading: np.ndarray  # from the pole along flag and plate, parallel to the ground
+    width: float  # of the plate
+    size: float  # length of one unit of the pin measures on the globe
+
+
+def pin_width(city: str) -> float:
+    return float(np.clip(0.04 + 0.48 * CITY_SIZE * len(city), 0.14, 0.5))
+
+
+def pin_free(aspect: float) -> float:
+    return PIN_FREE * max(aspect, 1 / aspect)
+
+
+def start_distance(final: float, pins: bool) -> float:
+    return min(float(np.clip(0.5 * final, 0.45, 1.5 if pins else 1.0)), final)
+
+
+def pin_choices(points: np.ndarray, widths: tuple[float, ...], dist: float, aspect: float) -> list[list[Pin]]:
+    """For the pin at departure and the one at the destination: all directions. Both poles have the same length."""
+    size = 2 * min(half_extent(aspect)) * dist * (start_distance(dist, True) / dist) ** PIN_START
+    choices = []
+    for end, width in zip((0, -1), widths):
+        foot = unit(points[end])
+        east = np.cross([0.0, 0.0, 1.0], foot)
+        east = unit(east) if np.linalg.norm(east) > 1e-6 else np.array([1.0, 0.0, 0.0])
+        north = np.cross(foot, east)
+        choices.append([Pin(foot, np.cos(a) * east + np.sin(a) * north, width, size)
+                        for a in np.arange(PIN_HEADINGS) * 2 * np.pi / PIN_HEADINGS])
+    return choices
+
+
+def pin_corners(pins: list[Pin], aspect: float) -> np.ndarray:
+    """Corners of the rectangles around flag and plate, shape (pins, 4, 3)."""
+    low = pin_free(aspect)
+    return np.array([[pin.foot + pin.size * (x * pin.width * pin.heading + (low + y * PIN_HEIGHT) * pin.foot)
+                      for x in (0, 1) for y in (0, 1)] for pin in pins])
+
+
+def pin_boxes(view: View, corners: np.ndarray, aspect: float) -> np.ndarray:
+    """Lower left and upper right corner of flag and plate on screen, as in `project`, shape (pins, 2, 2)."""
+    screen = project(view, corners, aspect)
+    return np.stack([screen.min(axis=1), screen.max(axis=1)], axis=1)
+
+
+def overflow(boxes: np.ndarray) -> np.ndarray:
+    """How far each box reaches beyond the image."""
+    return np.nan_to_num(np.maximum(np.abs(boxes) - PIN_EDGE, 0), nan=9).sum(axis=(1, 2))
+
+
+def facing(view: View, pins: list[Pin]) -> np.ndarray:
+    """1 if the front of a plate points to the camera, -1 if it is the back, 0 if the plate is seen edge-on."""
+    foot = pins[0].foot
+    camera = view.position - view.position @ foot * foot
+    camera /= max(np.linalg.norm(camera), 1e-9)
+    return np.array([pin.heading for pin in pins]) @ np.cross(foot, camera)
+
+
 def fit_distance(points: np.ndarray, target: np.ndarray, tilt: float, up: np.ndarray,
-                 aspect: float, margin: float) -> float:
-    """Smallest distance at which all points are in the frame and not hidden."""
+                 aspect: float, margin: float, pins: tuple[float, ...] = ()) -> float | None:
+    """Smallest distance at which all points, and pins of the given widths at both ends, are in the frame."""
     for dist in np.geomspace(0.2, MAX_DIST, 120):
         view = look_at_surface(target, dist, tilt, up)
-        screen = project(view, points, aspect)
-        if np.all(np.abs(screen) < margin) and np.all(visible(view, points)):
+        if (np.all(np.abs(project(view, points, aspect)) < margin) and np.all(visible(view, points))
+                and all(np.any((overflow(pin_boxes(view, pin_corners(choice, aspect), aspect)) == 0)
+                               & (np.abs(facing(view, choice)) > PIN_READABLE))
+                        for choice in pin_choices(points, pins, dist, aspect))):
             return float(dist)
+    return None
+
+
+def final_position(points: np.ndarray, target: np.ndarray, up: np.ndarray, aspect: float,
+                   pins: tuple[float, ...]) -> tuple[float, float]:
+    """Tilt and distance that show the whole route, and the poles as upright and long as possible."""
+    found = []
+    for tilt in TILTS if pins else [np.radians(8)]:
+        dist = fit_distance(points, target, tilt, up, aspect, ROUTE_EDGE, pins)
+        if dist:
+            view = look_at_surface(target, dist, tilt, up)
+            found.append((min((unit(points[end]) @ view.up for end in (0, -1)[:len(pins)]), default=0), float(tilt), dist))
+    if found:
+        nearest = min(dist for _, _, dist in found)
+        return max(found, key=lambda item: item[0] - 0.5 * (item[2] / nearest - 1))[1:]
+    if pins:
+        return final_position(points, target, up, aspect, ())
     # Longer than half the globe: cannot be shown completely, so show the whole globe instead.
-    return float(1 / np.sin(np.arctan(margin * min(half_extent(aspect)))) - 1)
+    return float(np.radians(8)), float(1 / np.sin(np.arctan(ROUTE_EDGE * min(half_extent(aspect)))) - 1)
 
 
-def label_boxes(view: View, points: np.ndarray, aspect: float) -> tuple[np.ndarray, np.ndarray]:
-    """Offsets of both label centres from departure and destination, and the labels' half size, as in `project`.
+def place_pins(views: list[View], points: np.ndarray, positions: np.ndarray, aspect: float,
+               widths: tuple[float, ...]) -> list[Pin]:
+    """Choose the direction of the pins, which then stay as they are for the whole video.
 
-    Each label goes above or below its point, away from the route.
+    The plates should be readable in the first and in the last picture, if possible also in between, and cover neither each other nor the route nor
+    the plane. positions: of the plane in all frames.
     """
-    width, height = (1, 1 / aspect) if aspect >= 1 else (aspect, 1)
-    half = LABEL_HEIGHT * min(width, height) * np.array([LABEL_ASPECT / width, 1 / height])
-    distance = 2 * LABEL_GAP / height + half[1]
+    first, final = views[0], views[-1]
+    route = project(final, points, aspect)[visible(final, points)]
+    feet = project(final, points[[0, -1]], aspect)
+    frames = np.unique(np.linspace(0, len(views) - 1, 60).astype(int))
 
-    n = len(points) // 8 + 2
-    ends = project(view, points[[0, -1]], aspect)
-    nearby = np.array([project(view, part, aspect)[:, 1].mean() for part in (points[:n], points[-n:])])
-    sides = np.where(nearby >= ends[:, 1], -1, 1)
-    if sides[0] == sides[1] and np.all(np.abs(ends[0] - ends[1]) < 2.2 * half):  # would overlap
-        sides = np.array([1, -1]) if ends[0, 1] >= ends[1, 1] else np.array([-1, 1])
-    return np.stack([np.zeros(2), sides * distance], axis=-1), half
+    def inside(boxes: np.ndarray, at: np.ndarray) -> np.ndarray:
+        """Share of the points that each box covers."""
+        return np.mean(np.all((at > boxes[:, None, 0]) & (at < boxes[:, None, 1]), axis=-1), axis=-1)
+
+    rated = []
+    for end, choice in enumerate(pin_choices(points, widths, final.dist, aspect)):
+        corners = pin_corners(choice, aspect)
+        boxes = pin_boxes(final, corners, aspect)
+        narrow = np.abs(facing(final, choice))
+        cost = (100 * (overflow(boxes) > 0) + 20 * (narrow <= PIN_READABLE) + 10 * inside(boxes, route))
+        if end == 0:
+            narrow = np.minimum(narrow, np.abs(facing(first, choice)))
+            cost += 10 * overflow(pin_boxes(first, corners, aspect))
+        cost += 6 * (1 - narrow)
+        shown = [view for view in (views[i] for i in frames) if visible(view, 1.0001 * choice[0].foot[None])[0]
+                 and np.abs(project(view, choice[0].foot, aspect)).max() < 1]
+        if shown:  # avoid plates that are seen edge-on in between
+            cost += 20 * np.mean([np.abs(facing(view, choice)) < 0.4 for view in shown], axis=0)
+        for i in frames:
+            if visible(views[i], 1.0001 * choice[0].foot[None])[0]:
+                plane = project(views[i], positions[i][None], aspect)
+                cost += 5 / len(frames) * inside(np.nan_to_num(pin_boxes(views[i], corners, aspect)), plane)
+        best = np.argsort(cost)[:40]
+        rated.append([(choice[k], cost[k], boxes[k][None]) for k in best])
+
+    def total(pair) -> float:
+        value = sum(cost for _, cost, _ in pair)
+        if len(pair) == 2:
+            a, b = pair[0][2], pair[1][2]
+            shared = np.minimum(a[0, 1], b[0, 1]) - np.maximum(a[0, 0], b[0, 0])
+            value += 20 * (np.min(shared) > 0) + 5 * (inside(a, feet[1:])[0] + inside(b, feet[:1])[0])
+        return value
+
+    return [pin for pin, _, _ in min(product(*rated), key=total)]
 
 
-def label_margin(aspect: float) -> float:
-    """Part of the image the route may fill so that labels at its ends are not cut off."""
-    ratio = max(aspect, 1 / aspect)
-    return min(0.8, 1 - 2 * (LABEL_GAP * ratio + LABEL_HEIGHT) - 0.03)
+def job_views(job: dict) -> list[View]:
+    return camera_path(np.array(job["points"]), np.array(job["progress"]), job["width"] / job["height"],
+                       tuple(pin_width(airport["city"]) for airport in job["airports"]))
 
 
-def camera_path(points: np.ndarray, progress: np.ndarray, aspect: float, margin: float = 0.8) -> list[View]:
-    """One view per frame: starts close above the departure, ends with the whole route in the frame."""
+def camera_path(points: np.ndarray, progress: np.ndarray, aspect: float, pins: tuple[float, ...] = ()) -> list[View]:
+    """One view per frame: starts close above the departure, ends with the whole route in the frame.
+
+    pins: widths of the pins at departure and destination, which have to fit in as well.
+    """
     units = points / np.linalg.norm(points, axis=1, keepdims=True)
     mean = units.mean(axis=0)
     centre = unit(mean) if np.linalg.norm(mean) > 1e-3 else units[len(units) // 2]
@@ -115,10 +234,9 @@ def camera_path(points: np.ndarray, progress: np.ndarray, aspect: float, margin:
         if np.linalg.norm(normal) > 1e-3:
             up = unit(normal) * (1 if normal[2] >= 0 else -1)
 
-    tilt_start, tilt_end = np.radians(30), np.radians(8)
-    final = fit_distance(points, centre, tilt_end, up, aspect, margin)
-    start = float(np.clip(0.5 * final, 0.45, 1.0))
-    start = min(start, final)
+    tilt_start = np.radians(50 if pins else 30)  # seen from above, poles would be nothing but dots
+    tilt_end, final = final_position(points, centre, up, aspect, pins)
+    start = start_distance(final, bool(pins))
 
     views = []
     index = progress * (len(points) - 1)
@@ -129,6 +247,6 @@ def camera_path(points: np.ndarray, progress: np.ndarray, aspect: float, margin:
         target = unit((1 - w) * unit(plane) + w * centre)
         tilt = tilt_start + (tilt_end - tilt_start) * smoothstep(u)
         dist = start * (final / start) ** smoothstep(u)
-        dist = max(dist, fit_distance(plane[None], target, tilt, up, aspect, 0.75))
+        dist = max(dist, fit_distance(plane[None], target, tilt, up, aspect, 0.75) or dist)
         views.append(look_at_surface(target, dist, tilt, up))
     return views

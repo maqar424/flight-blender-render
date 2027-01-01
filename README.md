@@ -47,17 +47,31 @@ Alle Variablen sind optional. `.env.example` nach `.env` kopieren und anpassen, 
 | `EARTH_VRAM_MB` | 3500 | Grafikspeicher für die Erdtextur, siehe „Erdtextur“ |
 | `DURATION_EXP`, `MIN_S`, `MAX_S` | 0.5, 4, 15 | Videolänge: `10 * (km / 10260) ^ EXP`, begrenzt auf MIN bis MAX |
 | `START_HOLD_S`, `HOLD_S` | 1, 1 | Standbild am Anfang und am Ende in Sekunden |
-| `ALT_EXAGGERATION` | 40 | Überhöhung der Flughöhe |
+| `ALT_EXAGGERATION` | 20 | Überhöhung der Flughöhe (auf kurzen Strecken weniger) |
 
 Die Blender-Version ist ein Build-Arg: `BLENDER_VERSION=5.2.6 docker compose build`.
 
 ## Flugdaten
 
 Flightradar24 exportiert jeden Flug als CSV und als KML. Die Route ist in beiden gleich, die **KML** enthält zusätzlich Flugnummer
-und Flughäfen. Daraus entstehen der Titel (z. B. „AA71 FRA–DFW“, falls keiner eingegeben ist) und die Labels an Start und Ziel.
+und Flughäfen. Daraus entstehen der Titel (z. B. „AA71 FRA–DFW“, falls keiner eingegeben ist) und die Fahnen an Start und Ziel.
 
 Die KML allein genügt. Man kann auch beide Dateien zusammen auswählen: Dann nimmt das Programm die KML und prüft, ob die CSV zum
-selben Flug gehört. Mit nur einer CSV entsteht das Video ohne Labels.
+selben Flug gehört. Mit nur einer CSV entsteht das Video ohne Fahnen.
+
+## Fahnen an Start und Ziel
+
+An beiden Flughäfen steckt ein Mast mit der wehenden Landesflagge im Globus, darunter Stadt und Flughafencode. Code und Stadt
+kommen aus der KML, das Land aus `app/airports.csv`. Die Städte heißen wie im Deutschen („München“ statt „Munich“), sofern
+`app/city_names.csv` den Namen kennt. Ist ein Flughafen unbekannt, fehlt nur die Flagge. Die Masten sind immer gleich hoch. Die
+Richtung der Fahnen wählt das Programm so, dass sie am Ende einander nicht verdecken und der Route und dem Flugzeug möglichst
+wenig im Weg stehen.
+
+Die Fahnen sind echte 3D-Objekte mit Schatten. Sie stecken senkrecht im Boden und bewegen sich nicht, nur das Tuch weht. Das Schild
+ist auf beiden Seiten beschriftet. Mit Fahnen blickt die Kamera schräger auf die Erde als ohne. Auf Langstrecken neigen sich die Masten
+im Bild nach außen, weil sie auf einer Kugel stehen.
+
+`python scripts/build_airports.py` lädt Tabellen und Flaggen neu. Das ist nur nötig, um sie zu aktualisieren.
 
 ## Flugzeuge
 
@@ -131,7 +145,7 @@ docker compose run --rm render /opt/blender/blender -b --factory-startup --pytho
 
 ## Annahmen
 
-- Die Labels stehen am ersten und letzten Punkt der Aufzeichnung. Beginnt sie erst in der Luft, liegen sie neben dem Flughafen.
+- Die Fahnen stehen am ersten und letzten Punkt der Aufzeichnung. Beginnt sie erst in der Luft, stehen sie neben dem Flughafen.
 - Lücken in den Flugdaten werden entlang des Großkreises gefüllt.
 - Bei Rundflügen (Start ≈ Ziel) zählt für die Videolänge die Pfadlänge statt der Luftlinie.
 - Routen unter 5 km werden abgelehnt.
@@ -150,3 +164,4 @@ docker compose run --rm render /opt/blender/blender -b --factory-startup --pytho
 
 Erdtextur: NASA Visible Earth / Blue Marble Next Generation.
 Sterne: Deep Star Maps 2020, NASA/Goddard Space Flight Center Scientific Visualization Studio.
+Flughäfen: OurAirports. Städtenamen: Wikidata. Flaggen: flagcdn.com.

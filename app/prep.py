@@ -8,6 +8,7 @@ from scipy.signal import savgol_filter
 
 from render.planes import choose
 
+from .airports import describe
 from .config import Settings
 from .parse import FlightInfo, ParseError, Track, haversine_km
 
@@ -127,6 +128,9 @@ def output_size(width: int, height: int, preview: bool) -> tuple[int, int]:
     return 2 * round(width * scale / 2), 2 * round(height * scale / 2)
 
 
+MAX_STEEPNESS = 0.15  # highest point of the drawn route relative to its length
+
+
 def prepare(track: Track, cfg: Settings, title: str = "", preview: bool = False,
             size: tuple[int, int] | None = None, info: FlightInfo = FlightInfo(),
             fps: int | None = None, plane: tuple[str, str] | None = None) -> dict[str, Any]:
@@ -134,12 +138,19 @@ def prepare(track: Track, cfg: Settings, title: str = "", preview: bool = False,
     dist = route_km(track)
     if dist < MIN_ROUTE_KM:
         raise ParseError(f"Die Route ist zu kurz ({dist:.1f} km), nötig sind mindestens {MIN_ROUTE_KM} km.")
+    # Short flights would climb like a rocket.
+    exaggeration = min(cfg.alt_exaggeration, MAX_STEEPNESS * dist * 1000 / max(track.alt_m.max(), 1))
     duration = duration_s(dist, cfg)
     fps = fps or cfg.fps
     if preview:
         fps = min(fps, PREVIEW_FPS)
     frames = max(2, round(duration * fps))
     model, livery = plane or choose()
+    airports = [describe(info.origin, info.origin_city), describe(info.destination, info.destination_city)]
+    if not info.origin:
+        airports = []
+    elif info.origin == info.destination:  # round trip
+        airports = airports[:1]
     width, height = output_size(*(size or (cfg.width, cfg.height)), preview)
     return {
         "title": title,
@@ -158,7 +169,7 @@ def prepare(track: Track, cfg: Settings, title: str = "", preview: bool = False,
         "eevee_samples": 16 if preview else 32,
         "stars": str(cfg.stars_path),
         "plane": {"model": model, "livery": livery},
-        "labels": [] if not info.origin else [info.origin, info.destination],
-        "points": build_path(track, cfg.alt_exaggeration).round(7).tolist(),
+        "airports": airports,
+        "points": build_path(track, exaggeration).round(7).tolist(),
         "progress": ease(frames).round(6).tolist(),
     }
