@@ -62,8 +62,14 @@
       <input type="number" name="height" value="1080" min="320" max="4096" step="2" required></label>
     <p>Gerade Zahlen von 320 bis 4096, insgesamt höchstens 4K, Seitenverhältnis bis 4:1.</p>
   </fieldset>
+  <label>Bilder pro Sekunde
+    <select name="fps" id="fps">
+      <option value="30">30 fps</option>
+      <option value="60">60 fps (doppelte Renderzeit)</option>
+      <option value="120">120 fps (vierfache Renderzeit)</option>
+    </select></label>
   <label>Qualität
-    <select name="quality"><option value="full">Full</option><option value="preview">Preview (max. 1280 px)</option></select></label>
+    <select name="quality"><option value="full">Full</option><option value="preview">Preview (max. 1280 px, 30 fps)</option></select></label>
   <button>Rendern</button>
 </form>
 <section id="status" hidden>
@@ -76,7 +82,7 @@
     <p><a id="download">MP4 herunterladen</a></p>
   </div>
 </section>
-<footer>Erdtextur: NASA Visible Earth / Blue Marble</footer>
+<footer>Erdtextur: NASA Visible Earth / Blue Marble · Sterne: NASA/Goddard Space Flight Center Scientific Visualization Studio</footer>
 <script>
 const $ = id => document.getElementById(id);
 const button = document.querySelector("button");
@@ -88,19 +94,23 @@ function applySize() {
   if (size !== "custom") [form.width.value, form.height.value] = size.split("x");
 }
 
-async function loadDefaultSize() {
+function selectDefault(select, value, label) {
+  if (![...select.options].some(option => option.value === value))
+    select.prepend(new Option(`Standard (${label})`, value));
+  select.value = value;
+}
+
+async function loadDefaults() {
   try {
-    const {width, height} = await (await fetch("/config")).json();
-    const value = `${width}x${height}`;
-    if (![...$("size").options].some(option => option.value === value))
-      $("size").prepend(new Option(`Standard (${width} × ${height})`, value));
-    $("size").value = value;
-  } catch { /* keep the first preset */ }
+    const {width, height, fps} = await (await fetch("/config")).json();
+    selectDefault($("size"), `${width}x${height}`, `${width} × ${height}`);
+    selectDefault($("fps"), String(fps), `${fps} fps`);
+  } catch { /* keep the first presets */ }
   applySize();
 }
 
 $("size").addEventListener("change", applySize);
-loadDefaultSize();
+loadDefaults();
 
 function show(text, error = false) {
   $("status").hidden = false;

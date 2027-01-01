@@ -19,8 +19,9 @@ docker compose up --build       # danach http://<ip>:8000
 docker compose run --rm render bash scripts/gpu_check.sh   # optional: GPU im Container prüfen
 ```
 
-Beim ersten Start lädt der Container die Erdtextur (30 MB) nach `./assets`. Klappt das nicht, ein beliebiges
-Equirectangular-Bild (Seitenverhältnis 2:1, Längengrad 0 in der Mitte) als `assets/earth_8k.jpg` ablegen, z. B. von der
+Beim ersten Start lädt der Container Erdtextur und Sternkarte nach `./assets` (rund 900 MB, dauert ein paar Minuten, danach
+bleiben etwa 100 MB liegen). Klappt das bei der Erde nicht, ein beliebiges Equirectangular-Bild (Seitenverhältnis 2:1,
+Längengrad 0 in der Mitte) als `assets/earth_32k.jpg` ablegen, z. B. von der
 [NASA-Seite](https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-topography-bathymetry).
 
 Jeder Job liegt unter `data/jobs/<id>/` (Upload, `job.json`, `log.txt`, `video.mp4`). Alte Jobs löscht niemand automatisch.
@@ -40,11 +41,11 @@ Alle Variablen sind optional. `.env.example` nach `.env` kopieren und anpassen, 
 | `GPU_BACKEND` | leer | `opengl` oder `vulkan` erzwingen |
 | `ALLOW_CPU` | 0 | 1 = ohne GPU rendern, sehr langsam |
 | `WIDTH`, `HEIGHT` | 1920, 1080 | Vorausgewählte Auflösung |
-| `FPS` | 30 | Bilder pro Sekunde |
+| `FPS` | 30 | Vorausgewählte Bildrate, 1 bis 120 |
 | `CYCLES_SAMPLES` | 48 | Samples pro Pixel, nur Cycles |
-| `TEXTURE_RES` | 8k | `8k` oder `16k` (braucht mehr VRAM) |
+| `TEXTURE_RES` | 32k | Erdtextur: `8k`, `16k` oder `32k`, siehe „Grafikspeicher“ |
 | `DURATION_EXP`, `MIN_S`, `MAX_S` | 0.5, 4, 15 | Videolänge: `10 * (km / 10260) ^ EXP`, begrenzt auf MIN bis MAX |
-| `HOLD_S` | 1 | Standbild am Ende in Sekunden |
+| `START_HOLD_S`, `HOLD_S` | 1, 1 | Standbild am Anfang und am Ende in Sekunden |
 | `ALT_EXAGGERATION` | 40 | Überhöhung der Flughöhe |
 
 Die Blender-Version ist ein Build-Arg: `BLENDER_VERSION=5.2.6 docker compose build`.
@@ -63,14 +64,22 @@ Im Formular gibt es Vorlagen für Querformat (Full HD, WQHD, 4K), Hochformat fü
 Quadrat, oder man gibt Breite und Höhe selbst ein: gerade Zahlen von 320 bis 4096, insgesamt höchstens 4096×2160 Pixel,
 Seitenverhältnis bis 4:1. „Preview“ behält das Seitenverhältnis und verkleinert die lange Seite auf höchstens 1280 Pixel.
 
-Für 4K lohnt sich `TEXTURE_RES=16k`, sonst wirkt die Erde in der Nahaufnahme weich. Die größere Textur wird beim nächsten Start
-geladen. Ein 4K-Bild braucht auf einer RTX 2070 Super etwa 1,3 s, ein 10-Sekunden-Video also rund 7 Minuten.
+## Bildrate
+
+Zur Wahl stehen 30, 60 und 120 Bilder pro Sekunde (per API 1 bis 120). Die Renderzeit wächst mit: Ein 4K-Bild braucht auf einer
+RTX 2070 Super etwa 1,3 s, 10 Sekunden Flug also rund 7 Minuten bei 30 fps und rund 30 Minuten bei 120 fps. „Preview“ rendert
+höchstens 30 fps. 4K mit 120 fps spielen viele Geräte nicht flüssig ab.
+
+## Grafikspeicher
+
+Mit `TEXTURE_RES=32k` belegt ein 4K-Render etwa 7 GB. Reicht der Speicher nicht, lagert der Treiber aus und es wird langsamer.
+Auf kleineren Karten oder neben anderen GPU-Programmen `TEXTURE_RES=16k` (etwa 4 GB) oder `8k` setzen.
 
 ## API
 
 ```bash
 curl -F file=@samples/fra-sin.csv -F title="FRA-SIN" -F quality=full \
-  -F width=1080 -F height=1920 http://localhost:8000/jobs
+  -F width=1080 -F height=1920 -F fps=60 http://localhost:8000/jobs
 curl http://localhost:8000/jobs/<id>             # state, progress, message
 curl -O http://localhost:8000/jobs/<id>/video.mp4
 ```
@@ -102,10 +111,11 @@ docker compose run --rm render /opt/blender/blender -b --factory-startup --pytho
 ## Bekannte Grenzen
 
 - Es läuft immer nur ein Job. Ein Neustart des Containers bricht laufende und wartende Jobs ab.
-- Bei Kurzstrecken ist die 8K-Textur sichtbar unscharf (ein Pixel entspricht etwa 5 km).
+- Bei sehr kurzen Strecken ist auch die 32K-Textur unscharf (ein Pixel entspricht etwa 1,2 km).
 - Routen über mehr als den halben Globus passen am Ende nicht ganz ins Bild.
 - Die Dateien in `samples/` sind synthetisch.
 
 ## Credits
 
 Erdtextur: NASA Visible Earth / Blue Marble Next Generation.
+Sterne: Deep Star Maps 2020, NASA/Goddard Space Flight Center Scientific Visualization Studio.

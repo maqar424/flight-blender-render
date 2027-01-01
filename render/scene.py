@@ -18,9 +18,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from camera import (  # noqa: E402
     FOV, LABEL_ASPECT, LABEL_HEIGHT, camera_path, half_extent, label_boxes, label_margin, unit, visible)
 
-CAMERA_KEY_STEP = 8
+CAMERA_KEY_S = 8 / 30  # seconds between camera keyframes
 LABEL_DEPTH = 0.05  # labels float right in front of the camera, so the globe never cuts into them
-LABEL_FADE = 9  # frames
+LABEL_FADE_S = 0.3
+STAR_GAMMA, STAR_GAIN = 1.5, 25.0  # the map is very dark; more contrast keeps faint stars from looking like noise
 
 
 def log(message: str) -> None:
@@ -184,6 +185,30 @@ def add_atmosphere() -> None:
     shell.data.materials.append(material)
 
 
+def add_sky(scene: bpy.types.Scene, stars: str) -> None:
+    """Star map as background. Only the camera sees it, it must not light the earth."""
+    world = bpy.data.worlds.new("World")
+    scene.world = world
+    nodes, links = world.node_tree.nodes, world.node_tree.links
+    background = nodes["Background"]
+    background.inputs["Color"].default_value = (0.002, 0.003, 0.006, 1)
+    if not Path(stars).is_file():
+        log(f"WARNING star map missing: {stars}")
+        return
+    image = nodes.new("ShaderNodeTexEnvironment")  # RA 0 is +X and grows to the left, as on the NASA map
+    image.image = bpy.data.images.load(stars)
+    path = nodes.new("ShaderNodeLightPath")
+    gamma = nodes.new("ShaderNodeGamma")
+    gamma.inputs["Gamma"].default_value = STAR_GAMMA
+    links.new(image.outputs["Color"], gamma.inputs["Color"])
+    links.new(gamma.outputs["Color"], background.inputs["Color"])
+    gain = nodes.new("ShaderNodeMath")
+    gain.operation = "MULTIPLY"
+    gain.inputs[1].default_value = STAR_GAIN
+    links.new(path.outputs["Is Camera Ray"], gain.inputs[0])
+    links.new(gain.outputs[0], background.inputs["Strength"])
+
+
 def add_route(points: np.ndarray) -> bpy.types.Curve:
     curve = bpy.data.curves.new("Route", "CURVE")
     curve.dimensions = "3D"
@@ -288,8 +313,8 @@ def animate_labels(job: dict, points: np.ndarray, views: list, camera) -> None:
         label.parent = camera
         # Hidden behind the globe -> shrink to nothing instead of popping.
         shown = np.array([float(visible(view, points[end][None])[0]) for view in views])
-        padded = np.pad(shown, LABEL_FADE // 2, mode="edge")
-        size = np.convolve(padded, np.ones(LABEL_FADE) / LABEL_FADE, mode="valid")
+        window = 2 * round(LABEL_FADE_S * job["fps"] / 2) + 1
+        size = np.convolve(np.pad(shown, window // 2, mode="edge"), np.ones(window) / window, mode="valid")
         for frame, (matrix, scale) in enumerate(zip(matrices, size)):
             x, y, z = (matrix @ np.append(points[end], 1))[:3]
             if z < 0:
@@ -319,7 +344,8 @@ def animate(job: dict, points: np.ndarray, progress: np.ndarray, route, plane) -
     camera.rotation_mode = plane.rotation_mode = "QUATERNION"
 
     previous = None
-    for frame in sorted({*range(0, frames, CAMERA_KEY_STEP), frames - 1}):
+    step = max(1, round(CAMERA_KEY_S * job["fps"]))
+    for frame in sorted({*range(0, frames, step), frames - 1}):
         view = views[frame]
         camera.location = view.position
         quat = rotation(view.right, view.up, -view.forward)
@@ -403,9 +429,7 @@ def main() -> None:
     scene = bpy.context.scene
     setup_engine(scene, job)
     setup_output(scene, job)
-    world = bpy.data.worlds.new("World")
-    world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.002, 0.003, 0.006, 1)
-    scene.world = world
+    add_sky(scene, job["stars"])
     add_earth(job["texture"])
     add_atmosphere()
     animate(job, points, progress, add_route(points), add_plane())

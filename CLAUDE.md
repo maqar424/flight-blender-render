@@ -13,7 +13,8 @@ Flugroute, Flugzeug folgt der Route, einfache Kamerafahrt.
 - GPU per Passthrough in der VM, NVIDIA-Treiber in der VM, Docker + NVIDIA Container Toolkit
 - Blender: **5.2 LTS** (Support bis Juli 2028), 4.5 LTS als Fallback. 5.3 ist neuer, aber keine LTS. Version als Build-Arg (Default
   `5.2.6`, neueste am 1.1.2027), nicht hart verdrahten.
-- Budget: nur **ein** Render-Job gleichzeitig, ffmpeg erst nach dem Rendern. VRAM-Ziel unter 6 GB, damit 8 GB sicher reichen.
+- Budget: nur **ein** Render-Job gleichzeitig, ffmpeg erst nach dem Rendern. Die 8 GB VRAM dürfen voll genutzt werden
+  (4K mit 32K-Textur: etwa 7 GB).
 - Start: `docker compose up --build` → Web-UI auf `http://<vm-ip>:8000`
 
 ## Architektur
@@ -82,7 +83,7 @@ Timestamp,UTC,Callsign,Position,Altitude,Speed,Direction
 6. Dauer: `great_circle_km = haversine(start, ende)` (bzw. Pfadlänge),
    `duration_s = clamp(10 * (dist_km / 10_260) ** DURATION_EXP, MIN_S, MAX_S)`
    mit Defaults `DURATION_EXP = 0.5`, `MIN_S = 4`, `MAX_S = 15`. Referenz: FRA–SIN ≈ 10 260 km → 10 s.
-   CGN–PMI ≈ 1 300 km → ~4 s. Plus 1 s Standbild am Ende (Route komplett sichtbar). Das Standbild nicht rendern,
+   CGN–PMI ≈ 1 300 km → ~4 s. Plus je 1 s Standbild am Anfang (`START_HOLD_S`) und am Ende (`HOLD_S`, Route komplett sichtbar). Standbilder nicht rendern,
    sondern den letzten Frame in ffmpeg verlängern (`tpad=stop_mode=clone:stop_duration=1`).
 7. `frames = round(duration_s * FPS)`, Default `FPS = 30`.
 
@@ -93,7 +94,8 @@ Timestamp,UTC,Callsign,Position,Altitude,Speed,Direction
 - **Erde:** UV-Sphere (segments 128, rings 64, smooth shading), Material mit Equirectangular-Textur aus `/assets/earth_8k.jpg`.
   Achtung Mapping: Blenders UV-Sphere-UVs passen zu Equirectangular; Längengrad-Offset prüfen (lon=0 muss bei Greenwich liegen)
   und mit einem Testpunkt (z. B. FRA 50.04 N, 8.56 E) verifizieren. Optional leichte Atmosphäre (zweite Kugel r=1.015, Fresnel-Emission blau).
-- **Licht:** Sun-Lamp, grob aus Richtung der Kamera versetzt, damit die Route im Hellen liegt. Welt: dunkel/schwarz, optional Sterne weglassen.
+- **Licht:** Sun-Lamp, grob aus Richtung der Kamera versetzt, damit die Route im Hellen liegt. Welt: NASA-Sternkarte
+  (Deep Star Maps 2020), nur für die Kamera sichtbar.
 - **Route:** Curve-Objekt (POLY) aus den Punkten, `bevel_depth` ~0.003, Emission-Material (z. B. Orange/Gelb).
   Wachsen per Keyframe auf `bevel_factor_end` 0 → 1 (`bevel_factor_mapping_end = 'SPLINE'`).
 - **Flugzeug:** Für den PoC ein einfaches Mesh (kleiner Kegel/Pfeil oder Low-Poly-Flieger aus Primitiven), skaliert ~0.01.
@@ -136,7 +138,8 @@ Timestamp,UTC,Callsign,Position,Altitude,Speed,Direction
   Die alten Links auf `eoimages.gsfc.nasa.gov` haben beim Test am 1.1.2027 nicht geantwortet.
 - `fetch_texture.py` probiert die Liste nacheinander und prüft, dass wirklich ein Bild ankommt. Hinweis im README, wie man die Datei
   manuell in `./assets/` legt. Pillow: `Image.MAX_IMAGE_PIXELS` hochsetzen, 21600×10800 liegt über dem Standardlimit.
-- Herunterskalieren auf **8192×4096** (Default; passt sicher in 8 GB VRAM neben der Szene). 16K optional per Env `TEXTURE_RES=16k`.
+- Default **32768×16384** (`TEXTURE_RES=32k`), zusammengesetzt aus den 8 Kacheln `…3x21600x21600.{A1–D2}.jpg` im selben Pfad.
+  `16k` und `8k` entstehen aus den Kandidaten oben.
 - Textur **nicht ins Image backen**, sondern beim ersten Start in ein Volume `./assets` laden (Image bleibt klein, Download einmalig).
 - Credit „NASA Visible Earth / Blue Marble“ im Frontend-Footer.
 
