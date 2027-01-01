@@ -13,10 +13,12 @@
          background: #000; }
   .space #sky { display: block; }
   .space { --panel: #151c31c0; --field: #0b1020b0; --card: #2a3656b0; --soft: #b9c3da; }
-  :root:not(.space) #spotting-label, .spotting :is(form, section, footer, #space-label) { display: none; }
+  .spotting :is(form, section, footer) { display: none; }
+  /* Hidden switches keep their place, so that the other one does not move. */
+  :root:not(.space) #spotting-label, .spotting #space-label { visibility: hidden; }
   header { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
   h1 { flex: none; font-size: clamp(1.2rem, 6.5vw, 2rem); }
-  #switches { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .4rem 1.5rem; }
+  #switches { display: flex; flex-wrap: wrap-reverse; justify-content: flex-end; gap: .4rem 1.5rem; }
   header input[role=switch] { appearance: none; display: inline-block; width: 2.6rem; height: 1.4rem; margin: 0 0 0 .5rem;
            padding: 0; border: 0; border-radius: 1rem; background: #3a4666; vertical-align: middle; cursor: pointer; }
   [role=switch]::before { content: ""; display: block; width: 1rem; height: 1rem; margin: .2rem; border-radius: 50%;
@@ -67,8 +69,8 @@
 <header>
   <h1>Flight Render</h1>
   <div id="switches">
-    <label id="space-label">Weltraum <input type="checkbox" id="space" role="switch" autocomplete="off"></label>
     <label id="spotting-label">Plane Spotting <input type="checkbox" id="spotting" role="switch" autocomplete="off"></label>
+    <label id="space-label">Weltraum <input type="checkbox" id="space" role="switch" autocomplete="off"></label>
   </div>
 </header>
 <form id="form">
