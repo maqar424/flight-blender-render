@@ -48,7 +48,8 @@ Browser ◀─download── /jobs/{id}/video.mp4
 │   ├── texture.py       # Erdtextur pro Job aus den NASA-Dateien zuschneiden
 │   ├── airports.py      # Land und deutscher Stadtname zu einem Flughafen
 │   ├── jobs.py          # Queue, Worker, Blender/ffmpeg-Aufrufe
-│   └── static/index.html
+│   ├── background.py    # kleine Texturen und grobe Flugzeugmodelle für den Seitenhintergrund
+│   └── static/          # index.html, background.js (WebGL), Favicon, Vorschaubilder
 ├── render/
 │   ├── scene.py         # bpy-Skript: Szene bauen, animieren, Frames rendern
 │   ├── planes.py        # Flugzeugmodelle und Lackierungen (ohne bpy)
@@ -166,7 +167,14 @@ Timestamp,UTC,Callsign,Position,Altitude,Speed,Direction
 ## Frontend
 
 - Eine statische Seite: Datei-Upload (CSV/KML), optional Felder „Titel“ und „Qualität (Preview/Full)“, Button „Rendern“.
-- Danach Fortschrittsanzeige (Polling alle 2 s), am Ende `<video>`-Player + Download-Link. Kein Framework nötig.
+- Danach Fortschrittsanzeige (Polling alle 2 s) mit dem zuletzt gerenderten Bild (`GET /jobs/{id}/frame.jpg`, verkleinert), am Ende
+  an derselben Stelle `<video>`-Player + Download-Link. Kein Framework nötig.
+- Hintergrund: schlicht dunkel. Der Schalter „Weltraum“ (beim Laden immer aus) zeigt eine langsam drehende Erde vor Sternen
+  (360°-Streifen der Sternkarte, zieht nahtlos in 90 min einmal herum), 5 Flugzeuge kreisen darum (`background.js`, reines WebGL 2
+  ohne Bibliothek). Dezent halten. Fehlen WebGL oder die Texturen, geht der Schalter wieder aus.
+- Flugzeuge dort: Größen nach den echten Maßen, aber abgeschwächt (`SIZE_EXP`), Startpositionen zufällig. Lichter wie in echt:
+  Rot/Grün/Weiß dauerhaft, weiße Strobes und rote Beacons blinken.
+- Nur wenn der Weltraum an ist, gibt es den Schalter „Plane Spotting“: Er blendet alles außer dem Titel und sich selbst aus.
 
 ## Konventionen
 

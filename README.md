@@ -119,12 +119,25 @@ jeder Job aus, welche Teile der Erde die Kamera wie nah sieht, und schneidet nur
 Brauchen die Kacheln mehr als `EARTH_VRAM_MB`, werden alle etwas gröber; `log.txt` zeigt das in der Zeile `EARTH` als `headroom`
 unter 2. Mit dem Default belegt ein Langstrecken-Render in 4K etwa 6,5 GB. Auf kleineren Karten den Wert senken.
 
+## Weboberfläche
+
+Während des Renderns zeigt die Seite etwa alle zwei Sekunden das zuletzt fertige Bild, am Ende steht dort das Video.
+
+Der Schalter „Weltraum“ oben rechts zeigt im Hintergrund die Erde vor einem sehr langsam ziehenden Sternenhimmel, umkreist von fünf
+Flugzeugen, die jedes Mal woanders starten. Beim Laden der Seite ist er aus. Ist er an, blendet „Plane Spotting“ alles außer dem Titel
+aus; ein laufender Render geht dabei weiter. Die Lichter der Flugzeuge arbeiten wie in echt: links Rot und rechts Grün leuchten
+dauerhaft, geblinkt wird in Weiß an den Flügelspitzen (bei Airbus doppelt) und in Rot am Rumpf.
+
+Das alles zeichnet der Browser selbst (WebGL 2), den Server kostet es nichts. Ist im Betriebssystem „Bewegung reduzieren“ eingestellt,
+steht das Bild still. Beim allerersten Start geht der Schalter erst, wenn die Erdtextur geladen ist.
+
 ## API
 
 ```bash
 curl -F file=@samples/fra-sin.csv -F title="FRA-SIN" -F quality=full \
   -F width=1080 -F height=1920 -F fps=60 -F plane=b747-8 -F livery=korean-air http://localhost:8000/jobs
-curl http://localhost:8000/jobs/<id>             # state, progress, message
+curl http://localhost:8000/jobs/<id>             # state, progress, message, frame
+curl -O http://localhost:8000/jobs/<id>/frame.jpg # zuletzt gerendertes Bild, nur während des Renderns
 curl -O http://localhost:8000/jobs/<id>/video.mp4
 ```
 

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <radialGradient id="sea" cx=".36" cy=".3" r=".8"><stop offset="0" stop-color="#4d9be6"/><stop offset="1" stop-color="#123a7c"/></radialGradient>
+    <clipPath id="globe"><circle cx="32" cy="34" r="28"/></clipPath>
+  </defs>
+  <circle cx="32" cy="34" r="28" fill="url(#sea)"/>
+  <g clip-path="url(#globe)" fill="#4f9a52">
+    <path d="M2 22 12 9l13-3 5 5-6 5 2 5-7 3-1 6-6 2 3 6-4 3-9-5z"/>
+    <path d="M14 42l9-1 7 6-2 7-6 9-5-5z"/>
+    <path d="M40 26l10-4 12 4v22l-7 8-6-9-7-3-5-9z"/>
+  </g>
+  <path d="M8 50Q17 20 44 17" fill="none" stroke="#ffa62b" stroke-width="5" stroke-linecap="round"/>
+  <path transform="translate(47 16) rotate(76) scale(1.25)" fill="#fff" stroke="#0b1020" stroke-width="1.6" stroke-linejoin="round"
+        d="M0-14c1.6 0 2.4 2 2.4 4v5.500l11 7v3.500l-11-3.500v5.500l3.600 2.800v2.700L0 12l-6 1.500v-2.700l3.600-2.800V2.500l-11 3.500V2.500l11-7V-10c0-2 .8-4 2.400-4z"/>
+</svg>
