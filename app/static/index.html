@@ -14,9 +14,18 @@
   input:not([type=file]), select { display: block; width: 100%; box-sizing: border-box; padding: .5rem; font: inherit;
          background: #0b1020; color: inherit; border: 1px solid #3a4666; border-radius: 6px; margin-top: .25rem; }
   fieldset { border: 0; padding: 0; margin: 0 0 1rem; display: flex; gap: 1rem; flex-wrap: wrap; }
-  fieldset[hidden] { display: none; }
+  [hidden] { display: none !important; }
   fieldset label { flex: 1 1 8rem; margin: 0; }
   fieldset p { flex-basis: 100%; margin: 0; color: #97a3be; font-size: .85rem; }
+  .cards { border: 0; padding: 0; margin: 0 0 1rem; display: grid; gap: .75rem;
+           grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); }
+  .cards legend { padding: 0; margin-bottom: .25rem; }
+  .cards label { margin: 0; padding: .5rem; text-align: center; font-size: .9rem; cursor: pointer;
+                 background: #2a3656; border: 2px solid transparent; border-radius: 8px; }
+  .cards label:has(:checked) { border-color: #ffa62b; }
+  .cards label:has(:focus-visible) { outline: 2px solid #e6eaf2; outline-offset: 2px; }
+  .cards input { position: absolute; opacity: 0; width: 1px; height: 1px; padding: 0; margin: 0; }
+  .cards img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; }
   input[type=file] { display: block; margin-top: .25rem; font: inherit; max-width: 100%; }
   button { font: inherit; font-weight: 600; padding: .6rem 1.4rem; border: 0; border-radius: 6px;
            background: #ffa62b; color: #1a1200; cursor: pointer; }
@@ -39,6 +48,9 @@
     <small>Die KML enthält auch Flugnummer und Flughäfen, sie allein genügt.</small></label>
   <label>Titel (optional)
     <input name="title" maxlength="100" placeholder="automatisch aus der KML, z. B. AA71 FRA–DFW"></label>
+  <label id="plane-label" hidden>Flugzeug
+    <select name="plane" id="plane"></select></label>
+  <fieldset class="cards" id="liveries" hidden><legend>Lackierung</legend></fieldset>
   <label>Auflösung
     <select id="size">
       <optgroup label="Querformat">
@@ -100,9 +112,27 @@ function selectDefault(select, value, label) {
   select.value = value;
 }
 
+let planes = [];
+
+function showLiveries() {
+  const plane = planes.find(plane => plane.id === $("plane").value);
+  $("liveries").querySelectorAll("label").forEach(label => label.remove());
+  plane.liveries.forEach((livery, index) => {
+    const label = document.createElement("label"), input = document.createElement("input"), image = new Image();
+    Object.assign(input, {type: "radio", name: "livery", value: livery.id, checked: index === 0});
+    Object.assign(image, {src: `/static/planes/${plane.id}-${livery.id}.webp`, alt: ""});
+    label.append(input, image, livery.name);
+    $("liveries").append(label);
+  });
+}
+
 async function loadDefaults() {
   try {
-    const {width, height, fps} = await (await fetch("/config")).json();
+    const config = await (await fetch("/config")).json(), {width, height, fps} = config;
+    planes = config.planes;
+    $("plane").replaceChildren(...planes.map(plane => new Option(plane.name, plane.id)));
+    showLiveries();
+    $("plane-label").hidden = $("liveries").hidden = false;
     selectDefault($("size"), `${width}x${height}`, `${width} × ${height}`);
     selectDefault($("fps"), String(fps), `${fps} fps`);
   } catch { /* keep the first presets */ }
@@ -110,6 +140,7 @@ async function loadDefaults() {
 }
 
 $("size").addEventListener("change", applySize);
+$("plane").addEventListener("change", showLiveries);
 loadDefaults();
 
 function show(text, error = false) {

@@ -140,3 +140,9 @@ def test_labels():
     data = fr24_kml()
     assert prepare(parse_kml(data), Settings(), info=parse_kml_info(data))["labels"] == ["FRA", "DFW"]
     assert prepare(parse_kml(data), Settings())["labels"] == []
+
+
+def test_plane_ends_up_in_the_job():
+    assert prepare(load("cgn-pmi.csv"), Settings())["plane"] == {"model": "a320", "livery": "lufthansa"}
+    job = prepare(load("cgn-pmi.csv"), Settings(), plane=("citation", "white-red"))
+    assert job["plane"] == {"model": "citation", "livery": "white-red"}

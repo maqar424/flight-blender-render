@@ -17,6 +17,7 @@ from mathutils import Matrix, Vector
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from camera import (  # noqa: E402
     FOV, LABEL_ASPECT, LABEL_HEIGHT, camera_path, half_extent, label_boxes, label_margin, unit, visible)
+from planes import build  # noqa: E402
 
 CAMERA_KEY_S = 8 / 30  # seconds between camera keyframes
 EARTH_QUADS = 15  # mesh faces per texture tile and direction
@@ -278,41 +279,24 @@ def add_route(points: np.ndarray) -> bpy.types.Curve:
     return curve
 
 
-def add_plane() -> bpy.types.Object:
-    """Low-poly airliner, nose +Y, up +Z, about 2 units long."""
-    vertices, faces = [], []
-    ring = 8
-    for y, radius in ((1.0, 0.02), (0.85, 0.08), (0.6, 0.12), (-0.5, 0.12), (-1.0, 0.03)):
-        for k in range(ring):
-            a = 2 * np.pi * k / ring
-            vertices.append((radius * np.cos(a), y, radius * np.sin(a)))
-    for row in range(4):
-        for k in range(ring):
-            a, b = row * ring + k, row * ring + (k + 1) % ring
-            faces.append((a, b, b + ring, a + ring))
-    faces += [tuple(range(ring)), tuple(range(4 * ring, 5 * ring))]
-
-    def slab(outline, offset):
-        base, n = len(vertices), len(outline)
-        for sign in (1, -1):
-            vertices.extend(tuple(p + sign * o for p, o in zip(point, offset)) for point in outline)
-        faces.append(tuple(range(base, base + n)))
-        faces.append(tuple(range(base + n, base + 2 * n)))
-        faces.extend((base + k, base + (k + 1) % n, base + n + (k + 1) % n, base + n + k) for k in range(n))
-
-    for side in (1, -1):
-        slab([(0, 0.3, 0), (side * 0.95, -0.25, 0.05), (side * 0.95, -0.42, 0.05), (0, -0.15, 0)], (0, 0, 0.015))
-        slab([(0, -0.7, 0.03), (side * 0.36, -0.92, 0.05), (side * 0.36, -1.02, 0.05), (0, -0.95, 0.03)], (0, 0, 0.012))
-    slab([(0, -0.65, 0.05), (0, -0.95, 0.42), (0, -1.07, 0.42), (0, -0.97, 0.05)], (0.012, 0, 0))
-
+def add_plane(model: str, livery: str) -> bpy.types.Object:
+    """Airliner from planes.py, nose +Y, up +Z, 2 units long or wide."""
+    vertices, faces, colors = build(model, livery)
     mesh = bpy.data.meshes.new("Plane")
-    mesh.from_pydata(vertices, [], faces)
+    mesh.from_pydata(vertices.tolist(), [], faces.tolist())
+    mesh.polygons.foreach_set("use_smooth", np.ones(len(faces), bool))
+    mesh.set_sharp_from_angle(angle=np.radians(50))
+    attribute = mesh.color_attributes.new("Livery", "FLOAT_COLOR", "POINT")
+    attribute.data.foreach_set("color", np.column_stack([colors, np.ones(len(colors))]).ravel())
     material, nodes, links, output = new_material("Plane")
+    paint = nodes.new("ShaderNodeVertexColor")
+    paint.layer_name = "Livery"
     diffuse = nodes.new("ShaderNodeBsdfDiffuse")
-    diffuse.inputs["Color"].default_value = (0.9, 0.9, 0.95, 1)
     fill = nodes.new("ShaderNodeEmission")
-    fill.inputs["Strength"].default_value = 0.35
+    fill.inputs["Strength"].default_value = 0.3
     add = nodes.new("ShaderNodeAddShader")
+    links.new(paint.outputs["Color"], diffuse.inputs["Color"])
+    links.new(paint.outputs["Color"], fill.inputs["Color"])
     links.new(diffuse.outputs[0], add.inputs[0])
     links.new(fill.outputs[0], add.inputs[1])
     links.new(add.outputs[0], output.inputs["Surface"])
@@ -432,7 +416,8 @@ def animate(job: dict, points: np.ndarray, progress: np.ndarray, route, plane) -
         # Sizes follow the camera distance so that plane and line stay readable at any zoom.
         dist = float(np.linalg.norm(views[frame].position - position))
         size = 0.022 * dist
-        plane.location = position + up * size * 0.15
+        # Moved towards the camera: same place in the picture, but never covered by the line or the ground.
+        plane.location = position + 2.5 * size * unit(views[frame].position - position)
         quat = rotation(right, forward, up)
         if previous is not None:
             quat.make_compatible(previous)
@@ -487,7 +472,7 @@ def main() -> None:
     add_sky(scene, job["stars"])
     add_earth(job["earth"])
     add_atmosphere()
-    animate(job, points, progress, add_route(points), add_plane())
+    animate(job, points, progress, add_route(points), add_plane(**job["plane"]))
 
     if args.still:
         scene.frame_set(args.frame or job["frames"])
@@ -514,4 +499,5 @@ def main() -> None:
         raise RuntimeError(f"Nur {done} von {total} Frames gerendert.")
 
 
-main()
+if __name__ == "__main__":
+    main()

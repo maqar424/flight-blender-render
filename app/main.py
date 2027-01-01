@@ -8,6 +8,9 @@ from uuid import UUID
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from render.planes import catalog, choose
 
 from .config import Settings, check_fps, check_size
 from .jobs import Job, JobManager
@@ -24,6 +27,7 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="Flight Render", lifespan=lifespan)
+app.mount("/static", StaticFiles(directory=STATIC))
 
 
 def get_job(job_id: UUID) -> Job:
@@ -35,7 +39,8 @@ def get_job(job_id: UUID) -> Job:
 
 def status(job: Job) -> dict:
     return {"id": job.id, "title": job.title, "filename": job.filename,
-            "width": job.width, "height": job.height, "fps": job.fps, "state": job.state,
+            "width": job.width, "height": job.height, "fps": job.fps,
+            "plane": job.plane, "livery": job.livery, "state": job.state,
             "progress": job.progress, "message": job.message, "log_tail": job.log_tail,
             "video": f"/jobs/{job.id}/video.mp4" if job.state == "done" else None}
 
@@ -47,14 +52,14 @@ def index() -> FileResponse:
 
 @app.get("/config")
 def config() -> dict:
-    return {"width": cfg.width, "height": cfg.height, "fps": cfg.fps}
+    return {"width": cfg.width, "height": cfg.height, "fps": cfg.fps, "planes": catalog()}
 
 
 @app.post("/jobs", status_code=202)
 def create_job(file: list[UploadFile] = File(), title: str = Form("", max_length=100),
                quality: Literal["preview", "full"] = Form("full"),
                width: int | None = Form(None), height: int | None = Form(None),
-               fps: int | None = Form(None)) -> dict:
+               fps: int | None = Form(None), plane: str = Form(""), livery: str = Form("")) -> dict:
     if (width is None) != (height is None):
         raise HTTPException(422, "Bitte Breite und Höhe angeben.")
     size = (cfg.width, cfg.height) if width is None else (width, height)
@@ -62,6 +67,7 @@ def create_job(file: list[UploadFile] = File(), title: str = Form("", max_length
     try:
         check_size(*size)
         check_fps(fps)
+        aircraft = choose(plane, livery)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     names = [Path(upload.filename or "").name for upload in file]
@@ -75,7 +81,7 @@ def create_job(file: list[UploadFile] = File(), title: str = Form("", max_length
     if any(len(data) > limit for data in files.values()):
         raise HTTPException(413, f"Eine Datei darf höchstens {cfg.max_upload_mb} MB groß sein.")
     clean_title = "".join(c for c in title if c.isprintable()).strip()
-    return status(manager.create(files, clean_title, quality == "preview", size, fps))
+    return status(manager.create(files, clean_title, quality == "preview", size, fps, aircraft))
 
 
 @app.get("/jobs/{job_id}")

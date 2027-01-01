@@ -6,6 +6,8 @@ from typing import Any
 import numpy as np
 from scipy.signal import savgol_filter
 
+from render.planes import choose
+
 from .config import Settings
 from .parse import FlightInfo, ParseError, Track, haversine_km
 
@@ -127,7 +129,7 @@ def output_size(width: int, height: int, preview: bool) -> tuple[int, int]:
 
 def prepare(track: Track, cfg: Settings, title: str = "", preview: bool = False,
             size: tuple[int, int] | None = None, info: FlightInfo = FlightInfo(),
-            fps: int | None = None) -> dict[str, Any]:
+            fps: int | None = None, plane: tuple[str, str] | None = None) -> dict[str, Any]:
     track = clean(track)
     dist = route_km(track)
     if dist < MIN_ROUTE_KM:
@@ -137,6 +139,7 @@ def prepare(track: Track, cfg: Settings, title: str = "", preview: bool = False,
     if preview:
         fps = min(fps, PREVIEW_FPS)
     frames = max(2, round(duration * fps))
+    model, livery = plane or choose()
     width, height = output_size(*(size or (cfg.width, cfg.height)), preview)
     return {
         "title": title,
@@ -154,6 +157,7 @@ def prepare(track: Track, cfg: Settings, title: str = "", preview: bool = False,
         "cycles_samples": min(16, cfg.cycles_samples) if preview else cfg.cycles_samples,
         "eevee_samples": 16 if preview else 32,
         "stars": str(cfg.stars_path),
+        "plane": {"model": model, "livery": livery},
         "labels": [] if not info.origin else [info.origin, info.destination],
         "points": build_path(track, cfg.alt_exaggeration).round(7).tolist(),
         "progress": ease(frames).round(6).tolist(),

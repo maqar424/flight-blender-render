@@ -59,6 +59,26 @@ und Flughäfen. Daraus entstehen der Titel (z. B. „AA71 FRA–DFW“, falls ke
 Die KML allein genügt. Man kann auch beide Dateien zusammen auswählen: Dann nimmt das Programm die KML und prüft, ob die CSV zum
 selben Flug gehört. Mit nur einer CSV entsteht das Video ohne Labels.
 
+## Flugzeuge
+
+Modell und Lackierung wählt man im Formular, per API mit `plane` und `livery`. Ohne Angabe fliegt ein A320 von Lufthansa.
+
+| `plane` | Modell | `livery` |
+|---|---|---|
+| `a320` | Airbus A320 | `lufthansa`, `easyjet`, `condor` |
+| `a340-600` | Airbus A340-600 | `lufthansa`, `virgin-atlantic`, `iberia` |
+| `b747-8` | Boeing 747-8 | `lufthansa`, `lufthansa-retro`, `korean-air` |
+| `global-7500` | Bombardier Global 7500 | `white-blue`, `midnight-gold`, `silver-red` |
+| `citation` | Cessna Citation | `white-red`, `green-cream`, `black-yellow` |
+
+Die Modelle sind vereinfacht und im Video alle gleich groß. Die Lackierungen zeigen nur die Farben der Airlines, keine Logos.
+Maße und Farben stehen in `render/planes.py`. Nach einer Änderung dort die Vorschaubilder im Formular neu erzeugen:
+
+```bash
+docker compose run --rm -v ./render:/srv/render -v ./app/static/planes:/out render /opt/blender/blender -b --factory-startup \
+  --python-exit-code 1 --python render/plane_previews.py -- /out
+```
+
 ## Auflösung
 
 Im Formular gibt es Vorlagen für Querformat (Full HD, WQHD, 4K), Hochformat fürs Smartphone (1080×1920, 2160×3840) und
@@ -89,7 +109,7 @@ unter 2. Mit dem Default belegt ein Langstrecken-Render in 4K etwa 6,5 GB. Auf k
 
 ```bash
 curl -F file=@samples/fra-sin.csv -F title="FRA-SIN" -F quality=full \
-  -F width=1080 -F height=1920 -F fps=60 http://localhost:8000/jobs
+  -F width=1080 -F height=1920 -F fps=60 -F plane=b747-8 -F livery=korean-air http://localhost:8000/jobs
 curl http://localhost:8000/jobs/<id>             # state, progress, message
 curl -O http://localhost:8000/jobs/<id>/video.mp4
 ```
