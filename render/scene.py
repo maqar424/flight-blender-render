@@ -15,9 +15,12 @@ import numpy as np
 from mathutils import Matrix, Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from camera import HFOV, camera_path, unit  # noqa: E402
+from camera import (  # noqa: E402
+    FOV, LABEL_ASPECT, LABEL_HEIGHT, camera_path, half_extent, label_boxes, label_margin, unit, visible)
 
 CAMERA_KEY_STEP = 8
+LABEL_DEPTH = 0.05  # labels float right in front of the camera, so the globe never cuts into them
+LABEL_FADE = 9  # frames
 
 
 def log(message: str) -> None:
@@ -239,6 +242,63 @@ def add_plane() -> bpy.types.Object:
     return obj
 
 
+def add_label(text: str, height: float) -> bpy.types.Object:
+    """White text on a dark rounded plate, centred on the object's origin and facing +Z."""
+    w, h, radius = height * LABEL_ASPECT / 2, height / 2, height * 0.3
+    outline = []
+    for k, (sx, sy) in enumerate(((1, 1), (-1, 1), (-1, -1), (1, -1))):
+        for a in np.linspace(k, k + 1, 7) * np.pi / 2:
+            outline.append((sx * (w - radius) + radius * np.cos(a), sy * (h - radius) + radius * np.sin(a), 0))
+    mesh = bpy.data.meshes.new("LabelPlate")
+    mesh.from_pydata(outline, [], [tuple(range(len(outline)))])
+    mesh.materials.append(emission_material("LabelPlate", (0.006, 0.01, 0.025), 1))
+    plate = add_object("LabelPlate", mesh)
+
+    font = bpy.data.curves.new("Label", "FONT")
+    font.body = text
+    font.size = height * 0.95
+    font.align_x = "CENTER"
+    font.offset = height * 0.012  # slightly bolder
+    font.materials.append(emission_material("Label", (1, 1, 1), 1))
+    label = add_object("Label", font)
+    label.parent = plate
+    bpy.context.view_layer.update()
+    corners = np.array(label.bound_box)
+    centre = (corners.min(axis=0) + corners.max(axis=0)) / 2
+    label.location = (-centre[0], -centre[1], height * 0.01)
+    plate.visible_shadow = label.visible_shadow = False
+    return plate
+
+
+def animate_labels(job: dict, points: np.ndarray, views: list, camera) -> None:
+    """Pin the airport codes to both ends of the route, as an overlay in camera space."""
+    scene = bpy.context.scene
+    aspect = job["width"] / job["height"]
+    half = np.array(half_extent(aspect)) * LABEL_DEPTH
+    offsets = label_boxes(views[-1], points, aspect)[0]
+    labels = list(zip(job["labels"], (0, -1), offsets))
+    if job["labels"][0] == job["labels"][1]:  # round trip
+        labels = labels[:1]
+    matrices = []  # the interpolated camera differs slightly from `views` between its keyframes
+    for frame in range(len(views)):
+        scene.frame_set(frame + 1)
+        matrices.append(np.array(camera.matrix_world.inverted()))
+    for text, end, offset in labels:
+        label = add_label(text, float(2 * half.min() * LABEL_HEIGHT))
+        label.parent = camera
+        # Hidden behind the globe -> shrink to nothing instead of popping.
+        shown = np.array([float(visible(view, points[end][None])[0]) for view in views])
+        padded = np.pad(shown, LABEL_FADE // 2, mode="edge")
+        size = np.convolve(padded, np.ones(LABEL_FADE) / LABEL_FADE, mode="valid")
+        for frame, (matrix, scale) in enumerate(zip(matrices, size)):
+            x, y, z = (matrix @ np.append(points[end], 1))[:3]
+            if z < 0:
+                label.location = (-x / z * LABEL_DEPTH, -y / z * LABEL_DEPTH + offset[1] * half[1], -LABEL_DEPTH)
+            label.scale = (max(scale, 1e-4) if z < 0 else 1e-4,) * 3
+            label.keyframe_insert("location", frame=frame + 1)
+            label.keyframe_insert("scale", frame=frame + 1)
+
+
 def rotation(x, y, z):
     """Quaternion for an object whose local axes point along x, y, z."""
     return Matrix((x, y, z)).transposed().to_quaternion()
@@ -247,11 +307,12 @@ def rotation(x, y, z):
 def animate(job: dict, points: np.ndarray, progress: np.ndarray, route, plane) -> None:
     scene = bpy.context.scene
     frames = len(progress)
-    views = camera_path(points, progress, job["width"] / job["height"])
+    aspect = job["width"] / job["height"]
+    views = camera_path(points, progress, aspect, label_margin(aspect) if job.get("labels") else 0.8)
 
     camera_data = bpy.data.cameras.new("Camera")
-    camera_data.sensor_fit = "HORIZONTAL"
-    camera_data.angle = float(HFOV)
+    camera_data.sensor_fit = "AUTO"  # the angle applies to the longer side, as in camera.py
+    camera_data.angle = float(FOV)
     camera_data.clip_start, camera_data.clip_end = 0.01, 100
     camera = add_object("Camera", camera_data)
     scene.camera = camera
@@ -267,6 +328,8 @@ def animate(job: dict, points: np.ndarray, progress: np.ndarray, route, plane) -
         camera.rotation_quaternion = previous = quat
         camera.keyframe_insert("location", frame=frame + 1)
         camera.keyframe_insert("rotation_quaternion", frame=frame + 1)
+    if job.get("labels"):
+        animate_labels(job, points, views, camera)
 
     last, previous = len(points) - 1, None
     heading = unit(np.cross([0.0, 0.0, 1.0], points[0]) + 1e-9)  # only used if the route starts vertically

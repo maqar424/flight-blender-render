@@ -13,12 +13,18 @@
   label { display: block; margin-bottom: 1rem; }
   input:not([type=file]), select { display: block; width: 100%; box-sizing: border-box; padding: .5rem; font: inherit;
          background: #0b1020; color: inherit; border: 1px solid #3a4666; border-radius: 6px; margin-top: .25rem; }
+  fieldset { border: 0; padding: 0; margin: 0 0 1rem; display: flex; gap: 1rem; flex-wrap: wrap; }
+  fieldset[hidden] { display: none; }
+  fieldset label { flex: 1 1 8rem; margin: 0; }
+  fieldset p { flex-basis: 100%; margin: 0; color: #97a3be; font-size: .85rem; }
   input[type=file] { display: block; margin-top: .25rem; font: inherit; max-width: 100%; }
   button { font: inherit; font-weight: 600; padding: .6rem 1.4rem; border: 0; border-radius: 6px;
            background: #ffa62b; color: #1a1200; cursor: pointer; }
   button:disabled { opacity: .5; cursor: default; }
   progress { width: 100%; }
-  video { width: 100%; border-radius: 6px; }
+  video { display: block; max-width: 100%; max-height: 80vh; margin: 0 auto; border-radius: 6px; }
+  h2 { margin: 0; font-size: 1.2rem; }
+  small { color: #97a3be; }
   pre { overflow: auto; max-height: 20rem; font-size: .8rem; }
   a { color: #ffc46b; }
   .error { color: #ff9c9c; }
@@ -28,15 +34,40 @@
 <body>
 <h1>Flight Render</h1>
 <form id="form">
-  <label>Flugdaten von Flightradar24 (CSV oder KML)
-    <input type="file" name="file" accept=".csv,.kml" required></label>
+  <label>Flugdaten von Flightradar24 (KML, CSV oder beide)
+    <input type="file" name="file" accept=".csv,.kml" multiple required>
+    <small>Die KML enthält auch Flugnummer und Flughäfen, sie allein genügt.</small></label>
   <label>Titel (optional)
-    <input name="title" maxlength="100"></label>
+    <input name="title" maxlength="100" placeholder="automatisch aus der KML, z. B. AA71 FRA–DFW"></label>
+  <label>Auflösung
+    <select id="size">
+      <optgroup label="Querformat">
+        <option value="1920x1080">Full HD (1920 × 1080)</option>
+        <option value="2560x1440">WQHD (2560 × 1440)</option>
+        <option value="3840x2160">4K (3840 × 2160)</option>
+      </optgroup>
+      <optgroup label="Hochformat (Smartphone)">
+        <option value="1080x1920">Full HD hochkant (1080 × 1920)</option>
+        <option value="2160x3840">4K hochkant (2160 × 3840)</option>
+      </optgroup>
+      <optgroup label="Quadrat">
+        <option value="1080x1080">Quadrat (1080 × 1080)</option>
+      </optgroup>
+      <option value="custom">Eigene Auflösung …</option>
+    </select></label>
+  <fieldset id="custom" hidden>
+    <label>Breite (px)
+      <input type="number" name="width" value="1920" min="320" max="4096" step="2" required></label>
+    <label>Höhe (px)
+      <input type="number" name="height" value="1080" min="320" max="4096" step="2" required></label>
+    <p>Gerade Zahlen von 320 bis 4096, insgesamt höchstens 4K, Seitenverhältnis bis 4:1.</p>
+  </fieldset>
   <label>Qualität
-    <select name="quality"><option value="full">Full</option><option value="preview">Preview (720p)</option></select></label>
+    <select name="quality"><option value="full">Full</option><option value="preview">Preview (max. 1280 px)</option></select></label>
   <button>Rendern</button>
 </form>
 <section id="status" hidden>
+  <h2 id="title" hidden></h2>
   <p id="message" role="status"></p>
   <progress id="bar" max="1" value="0"></progress>
   <details id="details" hidden><summary>Log</summary><pre id="log"></pre></details>
@@ -49,6 +80,27 @@
 <script>
 const $ = id => document.getElementById(id);
 const button = document.querySelector("button");
+
+// The number fields are always submitted; a preset just fills them in.
+function applySize() {
+  const size = $("size").value, form = $("form");
+  $("custom").hidden = size !== "custom";
+  if (size !== "custom") [form.width.value, form.height.value] = size.split("x");
+}
+
+async function loadDefaultSize() {
+  try {
+    const {width, height} = await (await fetch("/config")).json();
+    const value = `${width}x${height}`;
+    if (![...$("size").options].some(option => option.value === value))
+      $("size").prepend(new Option(`Standard (${width} × ${height})`, value));
+    $("size").value = value;
+  } catch { /* keep the first preset */ }
+  applySize();
+}
+
+$("size").addEventListener("change", applySize);
+loadDefaultSize();
 
 function show(text, error = false) {
   $("status").hidden = false;
@@ -74,6 +126,8 @@ async function poll(id) {
   }
   show(job.message, job.state === "error");
   $("bar").value = job.progress;
+  $("title").textContent = job.title;
+  $("title").hidden = !job.title;
   if (job.state === "done") {
     $("bar").hidden = true;
     $("result").hidden = false;
@@ -101,6 +155,7 @@ $("form").addEventListener("submit", async event => {
   const body = new FormData(event.target);
   button.disabled = true;
   $("result").hidden = $("details").hidden = true;
+  $("title").hidden = true;
   $("bar").value = 0;
   show("Wird hochgeladen …");
   try {

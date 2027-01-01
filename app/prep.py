@@ -7,13 +7,15 @@ import numpy as np
 from scipy.signal import savgol_filter
 
 from .config import Settings
-from .parse import ParseError, Track, haversine_km
+from .parse import FlightInfo, ParseError, Track, haversine_km
 
 EARTH_RADIUS_M = 6_371_000
 REFERENCE_KM = 10_260  # FRA-SIN, renders as 10 s
 MAX_JUMP_KM, JUMP_WINDOW_S = 50, 60
 MIN_ROUTE_KM = 5
 POINTS = 1000
+PREVIEW_SIDE = 1280
+SAME_FLIGHT_KM, SAME_FLIGHT_S = 20, 600
 
 
 def clean(track: Track) -> Track:
@@ -41,6 +43,14 @@ def clean(track: Track) -> Track:
     if len(keep) < 2:
         raise ParseError("Nach der Bereinigung bleiben weniger als zwei gültige Positionen übrig.")
     return track.select(np.array(keep))
+
+
+def same_flight(a: Track, b: Track) -> bool:
+    """Two exports of one flight start and end at the same places, and start at the same time if both know it."""
+    a, b = clean(a), clean(b)
+    ends_match = all(haversine_km(a.lat[i], a.lon[i], b.lat[i], b.lon[i]) < SAME_FLIGHT_KM for i in (0, -1))
+    have_time = min(a.t[0], b.t[0]) > 1e8  # files without timestamps count from 0
+    return ends_match and (not have_time or abs(a.t[0] - b.t[0]) < SAME_FLIGHT_S)
 
 
 def to_unit(lat_deg, lon_deg) -> np.ndarray:
@@ -109,13 +119,21 @@ def ease(frames: int, ramp: float = 0.12) -> np.ndarray:
     return np.interp(np.linspace(0, 1, frames), u, position / position[-1])
 
 
-def prepare(track: Track, cfg: Settings, title: str = "", preview: bool = False) -> dict[str, Any]:
+def output_size(width: int, height: int, preview: bool) -> tuple[int, int]:
+    """Previews keep the aspect ratio, but the long side is at most PREVIEW_SIDE."""
+    scale = min(1, PREVIEW_SIDE / max(width, height)) if preview else 1
+    return 2 * round(width * scale / 2), 2 * round(height * scale / 2)
+
+
+def prepare(track: Track, cfg: Settings, title: str = "", preview: bool = False,
+            size: tuple[int, int] | None = None, info: FlightInfo = FlightInfo()) -> dict[str, Any]:
     track = clean(track)
     dist = route_km(track)
     if dist < MIN_ROUTE_KM:
         raise ParseError(f"Die Route ist zu kurz ({dist:.1f} km), nötig sind mindestens {MIN_ROUTE_KM} km.")
     duration = duration_s(dist, cfg)
     frames = max(2, round(duration * cfg.fps))
+    width, height = output_size(*(size or (cfg.width, cfg.height)), preview)
     return {
         "title": title,
         "distance_km": round(dist, 1),
@@ -123,14 +141,15 @@ def prepare(track: Track, cfg: Settings, title: str = "", preview: bool = False)
         "hold_s": cfg.hold_s,
         "fps": cfg.fps,
         "frames": frames,
-        "width": 1280 if preview else cfg.width,
-        "height": 720 if preview else cfg.height,
+        "width": width,
+        "height": height,
         "quality": "preview" if preview else "full",
         "engine": cfg.render_engine,
         "allow_cpu": cfg.allow_cpu,
         "cycles_samples": min(16, cfg.cycles_samples) if preview else cfg.cycles_samples,
         "eevee_samples": 16 if preview else 32,
         "texture": str(cfg.texture_path),
+        "labels": [] if not info.origin else [info.origin, info.destination],
         "points": build_path(track, cfg.alt_exaggeration).round(7).tolist(),
         "progress": ease(frames).round(6).tolist(),
     }

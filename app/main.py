@@ -9,7 +9,7 @@ from uuid import UUID
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
-from .config import Settings
+from .config import Settings, check_size
 from .jobs import Job, JobManager
 
 cfg = Settings()
@@ -34,7 +34,8 @@ def get_job(job_id: UUID) -> Job:
 
 
 def status(job: Job) -> dict:
-    return {"id": job.id, "title": job.title, "filename": job.filename, "state": job.state,
+    return {"id": job.id, "title": job.title, "filename": job.filename,
+            "width": job.width, "height": job.height, "state": job.state,
             "progress": job.progress, "message": job.message, "log_tail": job.log_tail,
             "video": f"/jobs/{job.id}/video.mp4" if job.state == "done" else None}
 
@@ -44,18 +45,34 @@ def index() -> FileResponse:
     return FileResponse(STATIC / "index.html")
 
 
+@app.get("/config")
+def config() -> dict:
+    return {"width": cfg.width, "height": cfg.height}
+
+
 @app.post("/jobs", status_code=202)
-def create_job(file: UploadFile = File(), title: str = Form("", max_length=100),
-               quality: Literal["preview", "full"] = Form("full")) -> dict:
-    filename = Path(file.filename or "").name
-    if Path(filename).suffix.lower() not in (".csv", ".kml"):
+def create_job(file: list[UploadFile] = File(), title: str = Form("", max_length=100),
+               quality: Literal["preview", "full"] = Form("full"),
+               width: int | None = Form(None), height: int | None = Form(None)) -> dict:
+    if (width is None) != (height is None):
+        raise HTTPException(422, "Bitte Breite und Höhe angeben.")
+    size = (cfg.width, cfg.height) if width is None else (width, height)
+    try:
+        check_size(*size)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    names = [Path(upload.filename or "").name for upload in file]
+    types = [Path(name).suffix.lower() for name in names]
+    if not set(types) <= {".csv", ".kml"}:
         raise HTTPException(415, "Nur CSV- und KML-Dateien werden unterstützt.")
+    if len(set(types)) < len(types):
+        raise HTTPException(422, "Bitte höchstens eine CSV- und eine KML-Datei auswählen.")
     limit = cfg.max_upload_mb * 1024 * 1024
-    data = file.file.read(limit + 1)
-    if len(data) > limit:
-        raise HTTPException(413, f"Die Datei ist größer als {cfg.max_upload_mb} MB.")
+    files = {name: upload.file.read(limit + 1) for name, upload in zip(names, file)}
+    if any(len(data) > limit for data in files.values()):
+        raise HTTPException(413, f"Eine Datei darf höchstens {cfg.max_upload_mb} MB groß sein.")
     clean_title = "".join(c for c in title if c.isprintable()).strip()
-    return status(manager.create(filename, data, clean_title, quality == "preview"))
+    return status(manager.create(files, clean_title, quality == "preview", size))
 
 
 @app.get("/jobs/{job_id}")

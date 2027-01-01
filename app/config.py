@@ -16,6 +16,23 @@ def _env(name: str, default: str, cast=str):
     return field(default_factory=read)
 
 
+MIN_SIDE, MAX_SIDE = 320, 4096
+MAX_PIXELS = 4096 * 2160  # H.264 level 5.1, the limit of most hardware decoders
+MAX_ASPECT = 4
+
+
+def check_size(width: int, height: int) -> None:
+    """Raise ValueError with a message for the user if the video size is not supported."""
+    if not all(MIN_SIDE <= side <= MAX_SIDE for side in (width, height)):
+        raise ValueError(f"Breite und Höhe müssen zwischen {MIN_SIDE} und {MAX_SIDE} Pixeln liegen.")
+    if width % 2 or height % 2:
+        raise ValueError("Breite und Höhe müssen gerade Zahlen sein.")
+    if width * height > MAX_PIXELS:
+        raise ValueError("Die Auflösung ist zu groß, möglich ist höchstens 4K (z. B. 3840 × 2160 oder 2160 × 3840).")
+    if max(width, height) > MAX_ASPECT * min(width, height):
+        raise ValueError(f"Das Seitenverhältnis darf höchstens {MAX_ASPECT}:1 sein.")
+
+
 def _bool(raw: str) -> bool:
     return raw.lower() in {"1", "true", "yes", "on"}
 
@@ -48,6 +65,7 @@ class Settings:
                               ("gpu_backend", ("", "opengl", "vulkan"))):
             if getattr(self, name) not in allowed:
                 raise ValueError(f"{name.upper()} must be one of {allowed}, got {getattr(self, name)!r}")
+        check_size(self.width, self.height)
 
     @property
     def texture_path(self) -> Path:

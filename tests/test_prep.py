@@ -4,9 +4,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from app.config import Settings
-from app.parse import ParseError, Track, parse_file
-from app.prep import build_path, clean, ease, prepare, to_unit
+from app.config import Settings, check_size
+from app.parse import ParseError, Track, parse_file, parse_kml, parse_kml_info
+from app.prep import build_path, clean, ease, prepare, same_flight, to_unit
+from kml import fr24_kml
 
 SAMPLES = Path(__file__).parent.parent / "samples"
 
@@ -81,6 +82,28 @@ def test_ease_and_preview():
     assert (job["width"], job["height"]) == (1280, 720)
 
 
+@pytest.mark.parametrize("size,preview,expected", [
+    ((3840, 2160), False, (3840, 2160)), ((3840, 2160), True, (1280, 720)),
+    ((1080, 1920), False, (1080, 1920)), ((1080, 1920), True, (720, 1280)),
+    ((640, 480), True, (640, 480)), ((1000, 4000), True, (320, 1280)),
+])
+def test_output_size(size, preview, expected):
+    job = prepare(load("cgn-pmi.csv"), Settings(), preview=preview, size=size)
+    assert (job["width"], job["height"]) == expected
+
+
+@pytest.mark.parametrize("size", [(3840, 2160), (2160, 3840), (4096, 2160), (320, 320), (1280, 320)])
+def test_valid_sizes(size):
+    check_size(*size)
+
+
+@pytest.mark.parametrize("size", [(0, 0), (-1920, 1080), (1921, 1080), (318, 318), (4098, 2160), (3840, 3840),
+                                  (4096, 320)])
+def test_invalid_sizes(size):
+    with pytest.raises(ValueError):
+        check_size(*size)
+
+
 def test_env_example_in_sync(monkeypatch):
     text = (SAMPLES.parent / ".env.example").read_text()
     default = Settings()
@@ -88,3 +111,18 @@ def test_env_example_in_sync(monkeypatch):
         if "=" in line and not line.startswith("#"):
             monkeypatch.setenv(*line.split("=", 1))
     assert Settings() == default
+
+
+def test_same_flight():
+    csv, kml = load("cgn-pmi.csv"), load("cgn-pmi.kml")
+    assert same_flight(csv, kml)
+    assert not same_flight(load("fra-sin.csv"), kml)
+    assert not same_flight(parse_kml(fr24_kml()), parse_kml(fr24_kml(start=5)))  # same route, other time
+    no_time = Track(csv.t - csv.t[0], csv.lat, csv.lon, csv.alt_m)
+    assert same_flight(no_time, kml)
+
+
+def test_labels():
+    data = fr24_kml()
+    assert prepare(parse_kml(data), Settings(), info=parse_kml_info(data))["labels"] == ["FRA", "DFW"]
+    assert prepare(parse_kml(data), Settings())["labels"] == []
