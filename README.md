@@ -20,9 +20,10 @@ docker compose run --rm render bash scripts/gpu_check.sh   # optional: GPU im Co
 ```
 
 Beim ersten Start lädt der Container Erdtextur und Sternkarte nach `./assets` (rund 900 MB, dauert ein paar Minuten, danach
-bleiben etwa 100 MB liegen). Klappt das bei der Erde nicht, ein beliebiges Equirectangular-Bild (Seitenverhältnis 2:1,
-Längengrad 0 in der Mitte) als `assets/earth_32k.jpg` ablegen, z. B. von der
-[NASA-Seite](https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-topography-bathymetry).
+bleiben etwa 500 MB liegen). Klappt das bei der Erde nicht, die acht Dateien `world.topo.bathy.200412.3x21600x21600.A1.jpg` bis
+`…D2.jpg` von der [NASA-Seite](https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-topography-bathymetry)
+laden und als `A1.jpg` bis `D2.jpg` in `assets/earth/` ablegen. `earth_8k.jpg` und `earth_32k.jpg` aus älteren Versionen werden
+nicht mehr gebraucht.
 
 Jeder Job liegt unter `data/jobs/<id>/` (Upload, `job.json`, `log.txt`, `video.mp4`). Alte Jobs löscht niemand automatisch.
 
@@ -43,7 +44,7 @@ Alle Variablen sind optional. `.env.example` nach `.env` kopieren und anpassen, 
 | `WIDTH`, `HEIGHT` | 1920, 1080 | Vorausgewählte Auflösung |
 | `FPS` | 30 | Vorausgewählte Bildrate, 1 bis 120 |
 | `CYCLES_SAMPLES` | 48 | Samples pro Pixel, nur Cycles |
-| `TEXTURE_RES` | 32k | Erdtextur: `8k`, `16k` oder `32k`, siehe „Grafikspeicher“ |
+| `EARTH_VRAM_MB` | 3500 | Grafikspeicher für die Erdtextur, siehe „Erdtextur“ |
 | `DURATION_EXP`, `MIN_S`, `MAX_S` | 0.5, 4, 15 | Videolänge: `10 * (km / 10260) ^ EXP`, begrenzt auf MIN bis MAX |
 | `START_HOLD_S`, `HOLD_S` | 1, 1 | Standbild am Anfang und am Ende in Sekunden |
 | `ALT_EXAGGERATION` | 40 | Überhöhung der Flughöhe |
@@ -70,10 +71,19 @@ Zur Wahl stehen 30, 60 und 120 Bilder pro Sekunde (per API 1 bis 120). Die Rende
 RTX 2070 Super etwa 1,3 s, 10 Sekunden Flug also rund 7 Minuten bei 30 fps und rund 30 Minuten bei 120 fps. „Preview“ rendert
 höchstens 30 fps. 4K mit 120 fps spielen viele Geräte nicht flüssig ab.
 
-## Grafikspeicher
+## Erdtextur
 
-Mit `TEXTURE_RES=32k` belegt ein 4K-Render etwa 7 GB. Reicht der Speicher nicht, lagert der Treiber aus und es wird langsamer.
-Auf kleineren Karten oder neben anderen GPU-Programmen `TEXTURE_RES=16k` (etwa 4 GB) oder `8k` setzen.
+Die NASA-Vorlage hat 86400×43200 Pixel (500 m pro Pixel) und würde komplett rund 20 GB Grafikspeicher brauchen. Deshalb rechnet
+jeder Job aus, welche Teile der Erde die Kamera wie nah sieht, und schneidet nur diese in Kacheln von 15° aus:
+
+- Jede Kachel hat mindestens zwei Texturpixel pro Videopixel, mehr ist nicht sichtbar. Hat die Vorlage nicht so viele, ist die Kachel
+  eine exakte Kopie der Vorlage.
+- Die Kacheln sind unkomprimiert, es gibt also keinen zweiten JPEG-Verlust. Sie liegen während des Jobs in `data/jobs/<id>/earth`
+  (bis etwa 2 GB) und werden danach gelöscht.
+- Das Zuschneiden dauert 3 s (Kurzstrecke) bis 25 s (Langstrecke in 4K) und braucht bis zu 8 GB Arbeitsspeicher.
+
+Brauchen die Kacheln mehr als `EARTH_VRAM_MB`, werden alle etwas gröber; `log.txt` zeigt das in der Zeile `EARTH` als `headroom`
+unter 2. Mit dem Default belegt ein Langstrecken-Render in 4K etwa 6,5 GB. Auf kleineren Karten den Wert senken.
 
 ## API
 
@@ -91,9 +101,10 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt pytest
 .venv/bin/python -m pytest
 ```
 
-Ein einzelnes Testbild der Szene aus einer vorhandenen `job.json`:
+Ein einzelnes Testbild der Szene aus einer vorhandenen `job.json` (der erste Befehl schneidet die Erdtextur neu zu):
 
 ```bash
+docker compose run --rm render python -m app.texture /data/jobs/<id>/job.json
 docker compose run --rm render /opt/blender/blender -b --factory-startup --python-exit-code 1 \
   --python render/scene.py -- /data/jobs/<id>/job.json --still /data/still.png --frame 150
 ```
@@ -111,7 +122,7 @@ docker compose run --rm render /opt/blender/blender -b --factory-startup --pytho
 ## Bekannte Grenzen
 
 - Es läuft immer nur ein Job. Ein Neustart des Containers bricht laufende und wartende Jobs ab.
-- Bei sehr kurzen Strecken ist auch die 32K-Textur unscharf (ein Pixel entspricht etwa 1,2 km).
+- Bei kurzen Strecken in 4K ist die NASA-Vorlage selbst die Grenze: Ein Texturpixel (500 m) ist dort bis zu 2,5 Videopixel breit.
 - Routen über mehr als den halben Globus passen am Ende nicht ganz ins Bild.
 - Die Dateien in `samples/` sind synthetisch.
 

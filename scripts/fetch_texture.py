@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Download the NASA textures once: Blue Marble for the earth and the Deep Star Map for the sky.
 
-Existing files are kept. Exit code 1 if the earth texture is missing; the stars are optional.
+The eight earth files are kept exactly as NASA publishes them (86400x43200 pixels in total, 500 m per pixel);
+app/texture.py cuts the parts a video needs out of them. Existing files are kept. Exit code 1 if the earth is
+missing; the stars are optional.
 """
 from __future__ import annotations
 
@@ -16,20 +18,14 @@ from pathlib import Path
 from PIL import Image
 
 EARTH = "https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-topography-bathymetry/"
+MONTHS = ["december/world.topo.bathy.200412.3x21600x21600.{}.jpg", "july/world.topo.bathy.200407.3x21600x21600.{}.jpg"]
 STARS = "https://svs.gsfc.nasa.gov/vis/a000000/a004800/a004851/starmap_2020_16k.exr"
-SINGLE = [
-    "december/world.topo.bathy.200412.3x21600x10800.jpg",
-    "july/world.topo.bathy.200407.3x21600x10800.jpg",
-    "december/world.topo.bathy.200412.3x5400x2700.jpg",
-]
-# 86400x43200 in total: columns A-D from west to east, rows 1-2 from north to south
-TILED = [
-    "december/world.topo.bathy.200412.3x21600x21600.{}.jpg",
-    "july/world.topo.bathy.200407.3x21600x21600.{}.jpg",
-]
-SIZES = {"8k": (8192, 4096), "16k": (16384, 8192), "32k": (32768, 16384)}
+# Columns A-D from west to east, rows 1-2 from north to south
+NAMES = [column + row for row in "12" for column in "ABCD"]
+SIDE = 21600
+BASE_SIDE = 1350  # per file, for the parts of the globe that are never in the picture
 MAX_BYTES = 600_000_000
-Image.MAX_IMAGE_PIXELS = 21600 * 21600 + 1
+Image.MAX_IMAGE_PIXELS = SIDE * SIDE + 1
 
 
 def download(url: str, target: Path) -> Path:
@@ -45,49 +41,49 @@ def download(url: str, target: Path) -> Path:
     return target
 
 
-def load(path: Path, ratio: int, size: tuple[int, int]) -> Image.Image:
+def load_small(path: Path) -> Image.Image:
+    """Reduced copy; decoding it also proves that the file is complete."""
     with Image.open(path, formats=["JPEG"]) as image:
-        if image.width != ratio * image.height:
+        if image.size != (SIDE, SIDE):
             raise ValueError(f"unexpected size {image.size}")
-        return image.convert("RGB").resize(size, Image.Resampling.LANCZOS)
+        image.draft("RGB", (BASE_SIDE, BASE_SIDE))
+        return image.convert("RGB").resize((BASE_SIDE, BASE_SIDE), Image.Resampling.LANCZOS)
 
 
-def earth_single(name: str, size: tuple[int, int], tmp: Path) -> Image.Image:
-    return load(download(EARTH + name, tmp / "earth.jpg"), 2, size)
-
-
-def earth_tiled(name: str, size: tuple[int, int], tmp: Path) -> Image.Image:
-    side = size[1] // 2
-    tiles = [(column, row) for row in range(2) for column in range(4)]
-
-    def fetch(tile: tuple[int, int]) -> Path:
-        label = "ABCD"[tile[0]] + str(tile[1] + 1)
-        return download(EARTH + name.format(label), tmp / f"{label}.jpg")
-
+def write_base(folder: Path) -> None:
+    """Coarse picture of the whole earth out of the eight files."""
+    base = Image.new("RGB", (4 * BASE_SIDE, 2 * BASE_SIDE))
     with ThreadPoolExecutor(4) as pool:
-        files = list(pool.map(fetch, tiles))
-    earth = Image.new("RGB", size)
-    with ThreadPoolExecutor(2) as pool:  # a decoded tile takes 1.4 GB
-        for (column, row), tile in zip(tiles, pool.map(lambda file: load(file, 1, (side, side)), files)):
-            earth.paste(tile, (column * side, row * side))
-    return earth
+        for i, small in enumerate(pool.map(load_small, [folder / f"{name}.jpg" for name in NAMES])):
+            base.paste(small, (i % 4 * BASE_SIDE, i // 4 * BASE_SIDE))
+    base.save(folder / "base.tmp", format="PNG")
+    (folder / "base.tmp").replace(folder / "base.png")
 
 
-def fetch_earth(res: str, target: Path) -> bool:
-    build, names = (earth_tiled, TILED) if res == "32k" else (earth_single, SINGLE)
-    for name in names:
+def fetch_earth(target: Path) -> bool:
+    if target.is_dir() and any(target.iterdir()):  # files placed by hand
+        try:
+            write_base(target)
+            return True
+        except (OSError, ValueError) as exc:
+            print(f"{target} needs the files {', '.join(f'{name}.jpg' for name in NAMES)}: {exc}", file=sys.stderr)
+            return False
+    for month in MONTHS:
         try:
             # Same directory as the target, so the final rename is atomic.
             with tempfile.TemporaryDirectory(dir=target.parent, prefix=".download-") as tmp:
-                scaled = Path(tmp) / "scaled.jpg"
-                build(name, SIZES[res], Path(tmp)).save(scaled, quality=93)
-                scaled.replace(target)
+                folder = Path(tmp) / "earth"
+                folder.mkdir()
+                with ThreadPoolExecutor(4) as pool:
+                    list(pool.map(lambda n: download(EARTH + month.format(n), folder / f"{n}.jpg"), NAMES))
+                write_base(folder)
+                folder.replace(target)
         except (OSError, ValueError) as exc:
             print(f"Failed: {exc}", file=sys.stderr, flush=True)
             continue
         print(f"Saved {target}", flush=True)
         return True
-    print(f"No earth texture source worked. Place the file manually at {target}.", file=sys.stderr)
+    print("No earth texture source worked.", file=sys.stderr)
     return False
 
 
@@ -106,13 +102,12 @@ def fetch_stars(target: Path) -> None:
 
 
 def main() -> int:
-    res = (os.environ.get("TEXTURE_RES") or "32k").lower()
     assets = Path(os.environ.get("ASSETS_DIR") or "/assets")
     assets.mkdir(parents=True, exist_ok=True)
-    earth, stars = assets / f"earth_{res}.jpg", assets / "stars_16k.jpg"
+    earth, stars = assets / "earth", assets / "stars_16k.jpg"
     if not stars.exists():
         fetch_stars(stars)
-    return 0 if earth.exists() or fetch_earth(res, earth) else 1
+    return 0 if (earth / "base.png").is_file() or fetch_earth(earth) else 1
 
 
 if __name__ == "__main__":
