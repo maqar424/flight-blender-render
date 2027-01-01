@@ -1,0 +1,7 @@
+fastapi>=0.115
+uvicorn[standard]>=0.30
+python-multipart>=0.0.18
+numpy>=2.0
+scipy>=1.14
+lxml>=5.3
+pillow>=11.0

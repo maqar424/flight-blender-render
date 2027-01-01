@@ -1,0 +1,90 @@
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from app.config import Settings
+from app.parse import ParseError, Track, parse_file
+from app.prep import build_path, clean, ease, prepare, to_unit
+
+SAMPLES = Path(__file__).parent.parent / "samples"
+
+
+def load(name: str) -> Track:
+    return parse_file(name, (SAMPLES / name).read_bytes())
+
+
+def make(lat, lon, t=None, alt=None) -> Track:
+    lat, lon = np.array(lat, float), np.array(lon, float)
+    t = np.arange(len(lat)) * 600.0 if t is None else np.array(t, float)
+    return Track(t, lat, lon, np.full(len(lat), 10_000.0) if alt is None else np.array(alt, float))
+
+
+@pytest.mark.parametrize("name,seconds", [("fra-sin.csv", 10), ("cgn-pmi.csv", 4)])
+def test_sample_duration(name, seconds):
+    job = prepare(load(name), Settings())
+    assert job["duration_s"] == pytest.approx(seconds, abs=0.2)
+    assert job["frames"] == len(job["progress"]) == round(job["duration_s"] * 30)
+    json.dumps(job, allow_nan=False)
+
+
+def test_path_is_even_and_keeps_endpoints():
+    path = build_path(load("fra-sin.csv"), 40)
+    steps = np.linalg.norm(np.diff(path, axis=0), axis=1)
+    assert steps.max() / steps.min() < 1.05
+    np.testing.assert_allclose(path[0], to_unit(50.0379, 8.5622), atol=1e-6)
+    np.testing.assert_allclose(path[-1], to_unit(1.3644, 103.9915), atol=1e-6)
+    radius = np.linalg.norm(path, axis=1)
+    assert radius.min() >= 1 - 1e-9 and 1.05 < radius.max() < 1.09
+
+
+def test_date_line():
+    a, b = to_unit(35.55, 139.78), to_unit(33.94, -118.41)
+    w = np.linspace(0, 1, 200)[:, None]
+    v = a * (1 - w) + b * w
+    v /= np.linalg.norm(v, axis=1, keepdims=True)
+    lat, lon = np.degrees(np.arcsin(v[:, 2])), np.degrees(np.arctan2(v[:, 1], v[:, 0]))
+    assert np.abs(np.diff(lon)).max() > 300  # the input really wraps
+    path = build_path(make(lat, lon), 40)
+    unit = path / np.linalg.norm(path, axis=1, keepdims=True)
+    out_lon = np.degrees(np.arctan2(unit[:, 1], unit[:, 0]))
+    assert (np.abs(out_lon) > 118).all()  # stays over the Pacific
+    angle = np.arccos(np.clip((unit[1:] * unit[:-1]).sum(1), -1, 1)).sum()
+    assert angle * 6371 == pytest.approx(8800, rel=0.02)
+
+
+def test_clean_drops_bad_points():
+    track = clean(make([50, 50.1, 0, 80, 50.2, 50.2, 50.3], [8, 8.1, 0, 90, 8.2, 8.2, 8.3],
+                       t=[0, 30, 40, 50, 60, 70, 90]))
+    assert track.lat.tolist() == [50, 50.1, 50.2, 50.3]
+    assert clean(make([10, 50, 50.1, 50.2], [0, 8, 8, 8], t=[0, 10, 20, 30])).lat[0] == 50
+    assert clean(make([2, 1], [1, 1], t=[600, 0])).lat.tolist() == [1, 2]
+
+
+def test_short_and_empty_routes_fail():
+    for track in (make([50, 50.001], [8, 8]), make([0, 0], [0, 0])):
+        with pytest.raises(ParseError):
+            prepare(track, Settings())
+
+
+def test_two_points_and_round_trip():
+    job = prepare(make([50, 40], [8, 3]), Settings())
+    assert np.isfinite(job["points"]).all()
+    assert prepare(make([50, 40, 50], [8, 3, 8]), Settings())["distance_km"] > 2000
+
+
+def test_ease_and_preview():
+    p = ease(300)
+    assert p[0] == 0 and p[-1] == 1 and (np.diff(p) >= 0).all() and p[1] < 1 / 300
+    job = prepare(load("cgn-pmi.csv"), Settings(), preview=True)
+    assert (job["width"], job["height"]) == (1280, 720)
+
+
+def test_env_example_in_sync(monkeypatch):
+    text = (SAMPLES.parent / ".env.example").read_text()
+    default = Settings()
+    for line in text.splitlines():
+        if "=" in line and not line.startswith("#"):
+            monkeypatch.setenv(*line.split("=", 1))
+    assert Settings() == default

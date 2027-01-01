@@ -1,0 +1,81 @@
+"""Web UI and job API."""
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Literal
+from uuid import UUID
+
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+
+from .config import Settings
+from .jobs import Job, JobManager
+
+cfg = Settings()
+manager = JobManager(cfg)
+STATIC = Path(__file__).parent / "static"
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    manager.start()
+    yield
+
+
+app = FastAPI(title="Flight Render", lifespan=lifespan)
+
+
+def get_job(job_id: UUID) -> Job:
+    job = manager.jobs.get(str(job_id))
+    if job is None:
+        raise HTTPException(404, "Job nicht gefunden.")
+    return job
+
+
+def status(job: Job) -> dict:
+    return {"id": job.id, "title": job.title, "filename": job.filename, "state": job.state,
+            "progress": job.progress, "message": job.message, "log_tail": job.log_tail,
+            "video": f"/jobs/{job.id}/video.mp4" if job.state == "done" else None}
+
+
+@app.get("/", include_in_schema=False)
+def index() -> FileResponse:
+    return FileResponse(STATIC / "index.html")
+
+
+@app.post("/jobs", status_code=202)
+def create_job(file: UploadFile = File(), title: str = Form("", max_length=100),
+               quality: Literal["preview", "full"] = Form("full")) -> dict:
+    filename = Path(file.filename or "").name
+    if Path(filename).suffix.lower() not in (".csv", ".kml"):
+        raise HTTPException(415, "Nur CSV- und KML-Dateien werden unterstützt.")
+    limit = cfg.max_upload_mb * 1024 * 1024
+    data = file.file.read(limit + 1)
+    if len(data) > limit:
+        raise HTTPException(413, f"Die Datei ist größer als {cfg.max_upload_mb} MB.")
+    clean_title = "".join(c for c in title if c.isprintable()).strip()
+    return status(manager.create(filename, data, clean_title, quality == "preview"))
+
+
+@app.get("/jobs/{job_id}")
+def read_job(job_id: UUID) -> dict:
+    return status(get_job(job_id))
+
+
+@app.get("/jobs/{job_id}/video.mp4")
+def video(job_id: UUID, download: bool = False) -> FileResponse:
+    job = get_job(job_id)
+    path = manager.folder(job.id) / "video.mp4"
+    if job.state != "done" or not path.is_file():
+        raise HTTPException(404, "Das Video ist noch nicht fertig.")
+    return FileResponse(path, media_type="video/mp4", filename=f"{job.title or Path(job.filename).stem}.mp4",
+                        content_disposition_type="attachment" if download else "inline")
+
+
+@app.get("/jobs/{job_id}/log.txt")
+def log(job_id: UUID) -> FileResponse:
+    path = manager.folder(get_job(job_id).id) / "log.txt"
+    if not path.is_file():
+        raise HTTPException(404, "Noch kein Log vorhanden.")
+    return FileResponse(path, media_type="text/plain")

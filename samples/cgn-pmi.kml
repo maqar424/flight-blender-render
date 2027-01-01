@@ -1,0 +1,251 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2" xmlns:gx="http://www.google.com/kml/ext/2.2">
+  <Document>
+    <name>EWG582 (synthetic)</name>
+    <Placemark>
+      <gx:Track>
+        <altitudeMode>absolute</altitudeMode>
+        <when>2024-12-05T09:00:00Z</when>
+        <when>2024-12-05T09:01:03Z</when>
+        <when>2024-12-05T09:02:06Z</when>
+        <when>2024-12-05T09:03:09Z</when>
+        <when>2024-12-05T09:04:12Z</when>
+        <when>2024-12-05T09:05:15Z</when>
+        <when>2024-12-05T09:06:18Z</when>
+        <when>2024-12-05T09:07:21Z</when>
+        <when>2024-12-05T09:08:24Z</when>
+        <when>2024-12-05T09:09:27Z</when>
+        <when>2024-12-05T09:10:30Z</when>
+        <when>2024-12-05T09:11:33Z</when>
+        <when>2024-12-05T09:12:36Z</when>
+        <when>2024-12-05T09:13:39Z</when>
+        <when>2024-12-05T09:14:42Z</when>
+        <when>2024-12-05T09:15:45Z</when>
+        <when>2024-12-05T09:16:48Z</when>
+        <when>2024-12-05T09:17:51Z</when>
+        <when>2024-12-05T09:18:54Z</when>
+        <when>2024-12-05T09:19:57Z</when>
+        <when>2024-12-05T09:21:00Z</when>
+        <when>2024-12-05T09:22:03Z</when>
+        <when>2024-12-05T09:23:06Z</when>
+        <when>2024-12-05T09:24:09Z</when>
+        <when>2024-12-05T09:25:12Z</when>
+        <when>2024-12-05T09:26:15Z</when>
+        <when>2024-12-05T09:27:18Z</when>
+        <when>2024-12-05T09:28:21Z</when>
+        <when>2024-12-05T09:29:24Z</when>
+        <when>2024-12-05T09:30:27Z</when>
+        <when>2024-12-05T09:31:30Z</when>
+        <when>2024-12-05T09:32:33Z</when>
+        <when>2024-12-05T09:33:36Z</when>
+        <when>2024-12-05T09:34:39Z</when>
+        <when>2024-12-05T09:35:42Z</when>
+        <when>2024-12-05T09:36:45Z</when>
+        <when>2024-12-05T09:37:48Z</when>
+        <when>2024-12-05T09:38:51Z</when>
+        <when>2024-12-05T09:39:54Z</when>
+        <when>2024-12-05T09:40:57Z</when>
+        <when>2024-12-05T09:42:01Z</when>
+        <when>2024-12-05T09:43:04Z</when>
+        <when>2024-12-05T09:44:07Z</when>
+        <when>2024-12-05T09:45:10Z</when>
+        <when>2024-12-05T09:46:13Z</when>
+        <when>2024-12-05T09:47:16Z</when>
+        <when>2024-12-05T09:48:19Z</when>
+        <when>2024-12-05T09:49:22Z</when>
+        <when>2024-12-05T09:50:25Z</when>
+        <when>2024-12-05T09:51:28Z</when>
+        <when>2024-12-05T09:52:31Z</when>
+        <when>2024-12-05T09:53:34Z</when>
+        <when>2024-12-05T09:54:37Z</when>
+        <when>2024-12-05T09:55:40Z</when>
+        <when>2024-12-05T09:56:43Z</when>
+        <when>2024-12-05T09:57:46Z</when>
+        <when>2024-12-05T09:58:49Z</when>
+        <when>2024-12-05T09:59:52Z</when>
+        <when>2024-12-05T10:00:55Z</when>
+        <when>2024-12-05T10:01:58Z</when>
+        <when>2024-12-05T10:03:01Z</when>
+        <when>2024-12-05T10:04:04Z</when>
+        <when>2024-12-05T10:05:07Z</when>
+        <when>2024-12-05T10:06:10Z</when>
+        <when>2024-12-05T10:07:13Z</when>
+        <when>2024-12-05T10:08:16Z</when>
+        <when>2024-12-05T10:09:19Z</when>
+        <when>2024-12-05T10:10:22Z</when>
+        <when>2024-12-05T10:11:25Z</when>
+        <when>2024-12-05T10:12:28Z</when>
+        <when>2024-12-05T10:13:31Z</when>
+        <when>2024-12-05T10:14:34Z</when>
+        <when>2024-12-05T10:15:37Z</when>
+        <when>2024-12-05T10:16:40Z</when>
+        <when>2024-12-05T10:17:43Z</when>
+        <when>2024-12-05T10:18:46Z</when>
+        <when>2024-12-05T10:19:49Z</when>
+        <when>2024-12-05T10:20:52Z</when>
+        <when>2024-12-05T10:21:55Z</when>
+        <when>2024-12-05T10:22:58Z</when>
+        <when>2024-12-05T10:24:02Z</when>
+        <when>2024-12-05T10:25:05Z</when>
+        <when>2024-12-05T10:26:08Z</when>
+        <when>2024-12-05T10:27:11Z</when>
+        <when>2024-12-05T10:28:14Z</when>
+        <when>2024-12-05T10:29:17Z</when>
+        <when>2024-12-05T10:30:20Z</when>
+        <when>2024-12-05T10:31:23Z</when>
+        <when>2024-12-05T10:32:26Z</when>
+        <when>2024-12-05T10:33:29Z</when>
+        <when>2024-12-05T10:34:32Z</when>
+        <when>2024-12-05T10:35:35Z</when>
+        <when>2024-12-05T10:36:38Z</when>
+        <when>2024-12-05T10:37:41Z</when>
+        <when>2024-12-05T10:38:44Z</when>
+        <when>2024-12-05T10:39:47Z</when>
+        <when>2024-12-05T10:40:50Z</when>
+        <when>2024-12-05T10:41:53Z</when>
+        <when>2024-12-05T10:42:56Z</when>
+        <when>2024-12-05T10:43:59Z</when>
+        <when>2024-12-05T10:45:02Z</when>
+        <when>2024-12-05T10:46:05Z</when>
+        <when>2024-12-05T10:47:08Z</when>
+        <when>2024-12-05T10:48:11Z</when>
+        <when>2024-12-05T10:49:14Z</when>
+        <when>2024-12-05T10:50:17Z</when>
+        <when>2024-12-05T10:51:20Z</when>
+        <when>2024-12-05T10:52:23Z</when>
+        <when>2024-12-05T10:53:26Z</when>
+        <when>2024-12-05T10:54:29Z</when>
+        <when>2024-12-05T10:55:32Z</when>
+        <when>2024-12-05T10:56:35Z</when>
+        <when>2024-12-05T10:57:38Z</when>
+        <when>2024-12-05T10:58:41Z</when>
+        <when>2024-12-05T10:59:44Z</when>
+        <when>2024-12-05T11:00:47Z</when>
+        <when>2024-12-05T11:01:50Z</when>
+        <when>2024-12-05T11:02:53Z</when>
+        <when>2024-12-05T11:03:56Z</when>
+        <when>2024-12-05T11:05:00Z</when>
+        <gx:coord>7.1427 50.8659 0.0</gx:coord>
+        <gx:coord>7.0973 50.7716 1150.6</gx:coord>
+        <gx:coord>7.0521 50.6773 2301.2</gx:coord>
+        <gx:coord>7.0071 50.5830 3451.9</gx:coord>
+        <gx:coord>6.9622 50.4887 4610.1</gx:coord>
+        <gx:coord>6.9176 50.3943 5760.7</gx:coord>
+        <gx:coord>6.8731 50.3000 6911.3</gx:coord>
+        <gx:coord>6.8287 50.2056 8062.0</gx:coord>
+        <gx:coord>6.7846 50.1112 9220.2</gx:coord>
+        <gx:coord>6.7406 50.0168 10370.8</gx:coord>
+        <gx:coord>6.6968 49.9224 10972.8</gx:coord>
+        <gx:coord>6.6532 49.8279 10972.8</gx:coord>
+        <gx:coord>6.6098 49.7335 10972.8</gx:coord>
+        <gx:coord>6.5665 49.6390 10972.8</gx:coord>
+        <gx:coord>6.5234 49.5445 10972.8</gx:coord>
+        <gx:coord>6.4804 49.4500 10972.8</gx:coord>
+        <gx:coord>6.4376 49.3554 10972.8</gx:coord>
+        <gx:coord>6.3950 49.2609 10972.8</gx:coord>
+        <gx:coord>6.3525 49.1664 10972.8</gx:coord>
+        <gx:coord>6.3103 49.0718 10972.8</gx:coord>
+        <gx:coord>6.2681 48.9772 10972.8</gx:coord>
+        <gx:coord>6.2261 48.8826 10972.8</gx:coord>
+        <gx:coord>6.1843 48.7880 10972.8</gx:coord>
+        <gx:coord>6.1427 48.6933 10972.8</gx:coord>
+        <gx:coord>6.1012 48.5987 10972.8</gx:coord>
+        <gx:coord>6.0598 48.5040 10972.8</gx:coord>
+        <gx:coord>6.0186 48.4093 10972.8</gx:coord>
+        <gx:coord>5.9776 48.3146 10972.8</gx:coord>
+        <gx:coord>5.9367 48.2199 10972.8</gx:coord>
+        <gx:coord>5.8959 48.1252 10972.8</gx:coord>
+        <gx:coord>5.8554 48.0305 10972.8</gx:coord>
+        <gx:coord>5.8149 47.9357 10972.8</gx:coord>
+        <gx:coord>5.7746 47.8410 10972.8</gx:coord>
+        <gx:coord>5.7345 47.7462 10972.8</gx:coord>
+        <gx:coord>5.6945 47.6514 10972.8</gx:coord>
+        <gx:coord>5.6546 47.5566 10972.8</gx:coord>
+        <gx:coord>5.6149 47.4618 10972.8</gx:coord>
+        <gx:coord>5.5754 47.3669 10972.8</gx:coord>
+        <gx:coord>5.5359 47.2721 10972.8</gx:coord>
+        <gx:coord>5.4967 47.1772 10972.8</gx:coord>
+        <gx:coord>5.4575 47.0824 10972.8</gx:coord>
+        <gx:coord>5.4185 46.9875 10972.8</gx:coord>
+        <gx:coord>5.3796 46.8926 10972.8</gx:coord>
+        <gx:coord>5.3409 46.7976 10972.8</gx:coord>
+        <gx:coord>5.3023 46.7027 10972.8</gx:coord>
+        <gx:coord>5.2639 46.6078 10972.8</gx:coord>
+        <gx:coord>5.2255 46.5128 10972.8</gx:coord>
+        <gx:coord>5.1874 46.4179 10972.8</gx:coord>
+        <gx:coord>5.1493 46.3229 10972.8</gx:coord>
+        <gx:coord>5.1114 46.2279 10972.8</gx:coord>
+        <gx:coord>5.0736 46.1329 10972.8</gx:coord>
+        <gx:coord>5.0359 46.0379 10972.8</gx:coord>
+        <gx:coord>4.9984 45.9428 10972.8</gx:coord>
+        <gx:coord>4.9610 45.8478 10972.8</gx:coord>
+        <gx:coord>4.9237 45.7528 10972.8</gx:coord>
+        <gx:coord>4.8866 45.6577 10972.8</gx:coord>
+        <gx:coord>4.8495 45.5626 10972.8</gx:coord>
+        <gx:coord>4.8126 45.4675 10972.8</gx:coord>
+        <gx:coord>4.7759 45.3724 10972.8</gx:coord>
+        <gx:coord>4.7392 45.2773 10972.8</gx:coord>
+        <gx:coord>4.7027 45.1822 10972.8</gx:coord>
+        <gx:coord>4.6663 45.0871 10972.8</gx:coord>
+        <gx:coord>4.6300 44.9919 10972.8</gx:coord>
+        <gx:coord>4.5938 44.8967 10972.8</gx:coord>
+        <gx:coord>4.5578 44.8016 10972.8</gx:coord>
+        <gx:coord>4.5218 44.7064 10972.8</gx:coord>
+        <gx:coord>4.4860 44.6112 10972.8</gx:coord>
+        <gx:coord>4.4503 44.5160 10972.8</gx:coord>
+        <gx:coord>4.4148 44.4208 10972.8</gx:coord>
+        <gx:coord>4.3793 44.3256 10972.8</gx:coord>
+        <gx:coord>4.3440 44.2303 10972.8</gx:coord>
+        <gx:coord>4.3087 44.1351 10972.8</gx:coord>
+        <gx:coord>4.2736 44.0398 10972.8</gx:coord>
+        <gx:coord>4.2386 43.9445 10972.8</gx:coord>
+        <gx:coord>4.2037 43.8493 10972.8</gx:coord>
+        <gx:coord>4.1689 43.7540 10972.8</gx:coord>
+        <gx:coord>4.1343 43.6587 10972.8</gx:coord>
+        <gx:coord>4.0997 43.5634 10972.8</gx:coord>
+        <gx:coord>4.0653 43.4680 10972.8</gx:coord>
+        <gx:coord>4.0309 43.3727 10972.8</gx:coord>
+        <gx:coord>3.9967 43.2774 10972.8</gx:coord>
+        <gx:coord>3.9626 43.1820 10972.8</gx:coord>
+        <gx:coord>3.9285 43.0867 10972.8</gx:coord>
+        <gx:coord>3.8946 42.9913 10972.8</gx:coord>
+        <gx:coord>3.8608 42.8959 10972.8</gx:coord>
+        <gx:coord>3.8271 42.8005 10972.8</gx:coord>
+        <gx:coord>3.7935 42.7051 10972.8</gx:coord>
+        <gx:coord>3.7600 42.6097 10972.8</gx:coord>
+        <gx:coord>3.7266 42.5143 10972.8</gx:coord>
+        <gx:coord>3.6933 42.4188 10972.8</gx:coord>
+        <gx:coord>3.6601 42.3234 10972.8</gx:coord>
+        <gx:coord>3.6270 42.2280 10972.8</gx:coord>
+        <gx:coord>3.5940 42.1325 10972.8</gx:coord>
+        <gx:coord>3.5611 42.0370 10972.8</gx:coord>
+        <gx:coord>3.5283 41.9415 10972.8</gx:coord>
+        <gx:coord>3.4956 41.8461 10972.8</gx:coord>
+        <gx:coord>3.4630 41.7506 10972.8</gx:coord>
+        <gx:coord>3.4305 41.6551 10972.8</gx:coord>
+        <gx:coord>3.3981 41.5595 10972.8</gx:coord>
+        <gx:coord>3.3658 41.4640 10972.8</gx:coord>
+        <gx:coord>3.3336 41.3685 10972.8</gx:coord>
+        <gx:coord>3.3015 41.2729 10972.8</gx:coord>
+        <gx:coord>3.2695 41.1774 10972.8</gx:coord>
+        <gx:coord>3.2375 41.0818 10972.8</gx:coord>
+        <gx:coord>3.2057 40.9863 10972.8</gx:coord>
+        <gx:coord>3.1739 40.8907 10972.8</gx:coord>
+        <gx:coord>3.1423 40.7951 10972.8</gx:coord>
+        <gx:coord>3.1107 40.6995 10972.8</gx:coord>
+        <gx:coord>3.0792 40.6039 10972.8</gx:coord>
+        <gx:coord>3.0478 40.5083 10972.8</gx:coord>
+        <gx:coord>3.0165 40.4127 10370.8</gx:coord>
+        <gx:coord>2.9853 40.3170 9220.2</gx:coord>
+        <gx:coord>2.9542 40.2214 8062.0</gx:coord>
+        <gx:coord>2.9232 40.1257 6911.3</gx:coord>
+        <gx:coord>2.8922 40.0301 5760.7</gx:coord>
+        <gx:coord>2.8614 39.9344 4610.1</gx:coord>
+        <gx:coord>2.8306 39.8388 3451.9</gx:coord>
+        <gx:coord>2.7999 39.7431 2301.2</gx:coord>
+        <gx:coord>2.7693 39.6474 1150.6</gx:coord>
+        <gx:coord>2.7388 39.5517 0.0</gx:coord>
+      </gx:Track>
+    </Placemark>
+  </Document>
+</kml>

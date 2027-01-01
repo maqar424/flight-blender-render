@@ -1,7 +1,9 @@
 .env
 .claude/settings.local.json
-data/
-assets/
+data/*
+!data/.gitkeep
+assets/*
+!assets/.gitkeep
 __pycache__/
 *.pyc
 .venv/

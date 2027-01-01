@@ -1,0 +1,26 @@
+services:
+  render:
+    build:
+      context: .
+      args:
+        BLENDER_VERSION: ${BLENDER_VERSION:-5.2.6}
+    init: true
+    restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}"
+    ports:
+      - "${PORT:-8000}:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      NVIDIA_DRIVER_CAPABILITIES: all
+    volumes:
+      - ./data:/data
+      - ./assets:/assets
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

@@ -1,0 +1,375 @@
+"""Build the globe scene and render it. Runs inside Blender:
+
+blender -b --factory-startup --python-exit-code 1 --python render/scene.py -- job.json [--still out.png [--frame N]]
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+import bpy
+import numpy as np
+from mathutils import Matrix, Vector
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from camera import HFOV, camera_path, unit  # noqa: E402
+
+CAMERA_KEY_STEP = 8
+
+
+def log(message: str) -> None:
+    print(message, flush=True)
+
+
+# --- GPU ---------------------------------------------------------------------------------------
+
+def eevee_renderer() -> str:
+    import gpu
+    try:
+        gpu.init()
+        return f"{gpu.platform.backend_type_get()} / {gpu.platform.renderer_get()}"
+    except Exception as exc:  # no graphics context at all
+        return f"none ({exc})"
+
+
+def is_software(renderer: str) -> bool:
+    return any(word in renderer.lower() for word in ("none", "llvmpipe", "softpipe", "lavapipe", "swrast"))
+
+
+def enable_cycles_gpu() -> str | None:
+    prefs = bpy.context.preferences.addons["cycles"].preferences
+    for kind in ("OPTIX", "CUDA"):
+        try:
+            prefs.compute_device_type = kind
+        except TypeError:
+            continue
+        prefs.refresh_devices()
+        names = []
+        for device in prefs.devices:
+            device.use = device.type == kind
+            if device.use:
+                names.append(device.name)
+        if names:
+            return f"{kind} / {', '.join(names)}"
+    return None
+
+
+def setup_engine(scene: bpy.types.Scene, job: dict) -> None:
+    engine = job["engine"]
+    if engine == "eevee":
+        renderer = eevee_renderer()
+        log(f"GPU EEVEE renderer: {renderer}")
+        if is_software(renderer) and not job["allow_cpu"]:
+            log("WARNING EEVEE has no GPU context, falling back to Cycles")
+            engine = "cycles"
+        else:
+            ids = [e.identifier for e in bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items]
+            scene.render.engine = next((i for i in ids if i.startswith("BLENDER_EEVEE")), "BLENDER_EEVEE")
+            scene.eevee.taa_render_samples = job["eevee_samples"]
+    if engine == "cycles":
+        scene.render.engine = "CYCLES"
+        device = enable_cycles_gpu()
+        log(f"GPU Cycles device: {device or 'none, using CPU'}")
+        if device is None and not job["allow_cpu"]:
+            raise RuntimeError("Keine nutzbare GPU gefunden (weder EEVEE noch Cycles). "
+                               "NVIDIA-Treiber und Container Toolkit prüfen.")
+        cycles = scene.cycles
+        cycles.device = "GPU" if device else "CPU"
+        cycles.samples = job["cycles_samples"]
+        cycles.use_denoising = True
+        cycles.denoiser = "OPTIX" if device and device.startswith("OPTIX") else "OPENIMAGEDENOISE"
+        cycles.max_bounces = 2
+        cycles.transparent_max_bounces = 8
+        scene.render.use_persistent_data = True
+    log(f"ENGINE {scene.render.engine}")
+
+
+# --- Scene -------------------------------------------------------------------------------------
+
+def add_object(name: str, data) -> bpy.types.Object:
+    obj = bpy.data.objects.new(name, data)
+    bpy.context.scene.collection.objects.link(obj)
+    return obj
+
+
+def new_material(name: str):
+    """Material with only an output node; returns (material, nodes, links, output)."""
+    material = bpy.data.materials.new(name)
+    nodes = material.node_tree.nodes
+    nodes.clear()
+    return material, nodes, material.node_tree.links, nodes.new("ShaderNodeOutputMaterial")
+
+
+def emission_material(name: str, color, strength: float) -> bpy.types.Material:
+    material, nodes, links, output = new_material(name)
+    emission = nodes.new("ShaderNodeEmission")
+    emission.inputs["Color"].default_value = (*color, 1)
+    emission.inputs["Strength"].default_value = strength
+    links.new(emission.outputs[0], output.inputs["Surface"])
+    return material
+
+
+def add_sphere(name: str, radius: float, segments: int, rings: int) -> bpy.types.Object:
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=segments, ring_count=rings, radius=radius)
+    obj = bpy.context.object
+    obj.name = name
+    obj.data.polygons.foreach_set("use_smooth", [True] * len(obj.data.polygons))
+    return obj
+
+
+def add_earth(texture: str) -> None:
+    if not Path(texture).is_file():
+        raise RuntimeError(f"Erdtextur fehlt: {texture}")
+    earth = add_sphere("Earth", 1.0, 256, 128)
+    mesh = earth.data
+    # Write the UVs explicitly so that lon 0 (+X) is the image centre, whatever the primitive does.
+    uv = mesh.uv_layers.active.data
+    for poly in mesh.polygons:
+        face_u = np.arctan2(poly.center.y, poly.center.x) / (2 * np.pi) + 0.5
+        for loop in poly.loop_indices:
+            co = mesh.vertices[mesh.loops[loop].vertex_index].co
+            if abs(co.z) > 0.99999:
+                u = face_u
+            else:
+                u = np.arctan2(co.y, co.x) / (2 * np.pi) + 0.5
+                u += round(face_u - u)  # same side of the date line as the face
+            uv[loop].uv = (u, np.arcsin(np.clip(co.z, -1, 1)) / np.pi + 0.5)
+
+    material, nodes, links, output = new_material("Earth")
+    image = nodes.new("ShaderNodeTexImage")
+    image.image = bpy.data.images.load(texture)
+    image.interpolation = "Cubic"
+    log(f"TEXTURE {texture} {tuple(image.image.size)}")
+    diffuse = nodes.new("ShaderNodeBsdfDiffuse")
+    fill = nodes.new("ShaderNodeEmission")  # keeps the far side of long routes readable
+    fill.inputs["Strength"].default_value = 0.3
+    add = nodes.new("ShaderNodeAddShader")
+    links.new(image.outputs["Color"], diffuse.inputs["Color"])
+    links.new(image.outputs["Color"], fill.inputs["Color"])
+    links.new(diffuse.outputs[0], add.inputs[0])
+    links.new(fill.outputs[0], add.inputs[1])
+    links.new(add.outputs[0], output.inputs["Surface"])
+    mesh.materials.append(material)
+
+
+def add_atmosphere() -> None:
+    shell = add_sphere("Atmosphere", 1.015, 256, 128)
+    shell.visible_shadow = False
+    material, nodes, links, output = new_material("Atmosphere")
+    material.surface_render_method = "BLENDED"
+    material.use_backface_culling = True
+    facing = nodes.new("ShaderNodeLayerWeight")
+    ramp = nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.interpolation = "EASE"  # no visible inner edge over dark oceans
+    ramp.color_ramp.elements[0].position = 0.2
+    ramp.color_ramp.elements[0].color = (0, 0, 0, 1)
+    ramp.color_ramp.elements[1].position = 1.0
+    ramp.color_ramp.elements[1].color = (0, 0, 0, 1)
+    ramp.color_ramp.elements.new(0.83).color = (0.45, 0.45, 0.45, 1)  # limb of the earth below
+    clear = nodes.new("ShaderNodeBsdfTransparent")
+    glow = nodes.new("ShaderNodeEmission")
+    glow.inputs["Color"].default_value = (0.2, 0.5, 1.0, 1)
+    mix = nodes.new("ShaderNodeMixShader")
+    links.new(facing.outputs["Facing"], ramp.inputs[0])
+    links.new(ramp.outputs["Color"], mix.inputs[0])
+    links.new(clear.outputs[0], mix.inputs[1])
+    links.new(glow.outputs[0], mix.inputs[2])
+    links.new(mix.outputs[0], output.inputs["Surface"])
+    shell.data.materials.append(material)
+
+
+def add_route(points: np.ndarray) -> bpy.types.Curve:
+    curve = bpy.data.curves.new("Route", "CURVE")
+    curve.dimensions = "3D"
+    spline = curve.splines.new("POLY")
+    spline.points.add(len(points) - 1)
+    spline.points.foreach_set("co", np.column_stack([points, np.ones(len(points))]).ravel())
+    curve.bevel_resolution = 3
+    curve.use_fill_caps = True
+    curve.bevel_factor_mapping_end = "SPLINE"
+    curve.materials.append(emission_material("Route", (1.0, 0.35, 0.02), 1.3))
+    add_object("Route", curve).visible_shadow = False
+    return curve
+
+
+def add_plane() -> bpy.types.Object:
+    """Low-poly airliner, nose +Y, up +Z, about 2 units long."""
+    vertices, faces = [], []
+    ring = 8
+    for y, radius in ((1.0, 0.02), (0.85, 0.08), (0.6, 0.12), (-0.5, 0.12), (-1.0, 0.03)):
+        for k in range(ring):
+            a = 2 * np.pi * k / ring
+            vertices.append((radius * np.cos(a), y, radius * np.sin(a)))
+    for row in range(4):
+        for k in range(ring):
+            a, b = row * ring + k, row * ring + (k + 1) % ring
+            faces.append((a, b, b + ring, a + ring))
+    faces += [tuple(range(ring)), tuple(range(4 * ring, 5 * ring))]
+
+    def slab(outline, offset):
+        base, n = len(vertices), len(outline)
+        for sign in (1, -1):
+            vertices.extend(tuple(p + sign * o for p, o in zip(point, offset)) for point in outline)
+        faces.append(tuple(range(base, base + n)))
+        faces.append(tuple(range(base + n, base + 2 * n)))
+        faces.extend((base + k, base + (k + 1) % n, base + n + (k + 1) % n, base + n + k) for k in range(n))
+
+    for side in (1, -1):
+        slab([(0, 0.3, 0), (side * 0.95, -0.25, 0.05), (side * 0.95, -0.42, 0.05), (0, -0.15, 0)], (0, 0, 0.015))
+        slab([(0, -0.7, 0.03), (side * 0.36, -0.92, 0.05), (side * 0.36, -1.02, 0.05), (0, -0.95, 0.03)], (0, 0, 0.012))
+    slab([(0, -0.65, 0.05), (0, -0.95, 0.42), (0, -1.07, 0.42), (0, -0.97, 0.05)], (0.012, 0, 0))
+
+    mesh = bpy.data.meshes.new("Plane")
+    mesh.from_pydata(vertices, [], faces)
+    material, nodes, links, output = new_material("Plane")
+    diffuse = nodes.new("ShaderNodeBsdfDiffuse")
+    diffuse.inputs["Color"].default_value = (0.9, 0.9, 0.95, 1)
+    fill = nodes.new("ShaderNodeEmission")
+    fill.inputs["Strength"].default_value = 0.35
+    add = nodes.new("ShaderNodeAddShader")
+    links.new(diffuse.outputs[0], add.inputs[0])
+    links.new(fill.outputs[0], add.inputs[1])
+    links.new(add.outputs[0], output.inputs["Surface"])
+    mesh.materials.append(material)
+    obj = add_object("Plane", mesh)
+    obj.visible_shadow = False
+    return obj
+
+
+def rotation(x, y, z):
+    """Quaternion for an object whose local axes point along x, y, z."""
+    return Matrix((x, y, z)).transposed().to_quaternion()
+
+
+def animate(job: dict, points: np.ndarray, progress: np.ndarray, route, plane) -> None:
+    scene = bpy.context.scene
+    frames = len(progress)
+    views = camera_path(points, progress, job["width"] / job["height"])
+
+    camera_data = bpy.data.cameras.new("Camera")
+    camera_data.sensor_fit = "HORIZONTAL"
+    camera_data.angle = float(HFOV)
+    camera_data.clip_start, camera_data.clip_end = 0.01, 100
+    camera = add_object("Camera", camera_data)
+    scene.camera = camera
+    camera.rotation_mode = plane.rotation_mode = "QUATERNION"
+
+    previous = None
+    for frame in sorted({*range(0, frames, CAMERA_KEY_STEP), frames - 1}):
+        view = views[frame]
+        camera.location = view.position
+        quat = rotation(view.right, view.up, -view.forward)
+        if previous is not None:
+            quat.make_compatible(previous)
+        camera.rotation_quaternion = previous = quat
+        camera.keyframe_insert("location", frame=frame + 1)
+        camera.keyframe_insert("rotation_quaternion", frame=frame + 1)
+
+    last, previous = len(points) - 1, None
+    heading = unit(np.cross([0.0, 0.0, 1.0], points[0]) + 1e-9)  # only used if the route starts vertically
+    axis = np.arange(len(points))
+    for frame, p in enumerate(progress):
+        position = np.array([np.interp(p * last, axis, points[:, k]) for k in range(3)])
+        i = int(round(p * last))
+        normal = unit(position)
+        tangent = unit(points[min(i + 8, last)] - points[max(i - 8, 0)])
+        # Altitude is exaggerated, so damp the climb angle to keep the attitude plausible.
+        climb = tangent.dot(normal)
+        level = tangent - climb * normal
+        pitch = 0.3 * np.arcsin(np.clip(climb, -1, 1))
+        if np.linalg.norm(level) > 1e-6:
+            heading = unit(level)
+        forward = heading * np.cos(pitch) + normal * np.sin(pitch)
+        right = unit(np.cross(forward, normal))
+        up = np.cross(right, forward)
+        # Sizes follow the camera distance so that plane and line stay readable at any zoom.
+        dist = float(np.linalg.norm(views[frame].position - position))
+        size = 0.022 * dist
+        plane.location = position + up * size * 0.15
+        quat = rotation(right, forward, up)
+        if previous is not None:
+            quat.make_compatible(previous)
+        plane.rotation_quaternion = previous = quat
+        plane.scale = (size,) * 3
+        for path in ("location", "rotation_quaternion", "scale"):
+            plane.keyframe_insert(path, frame=frame + 1)
+        route.bevel_factor_end = float(p)
+        route.bevel_depth = min(0.0016 * dist, 0.006)
+        route.keyframe_insert("bevel_factor_end", frame=frame + 1)
+        route.keyframe_insert("bevel_depth", frame=frame + 1)
+
+    # Sun behind and beside the final camera position: the route is lit, the globe keeps some shading.
+    final = views[-1]
+    direction = unit(unit(final.position) + 0.35 * final.up - 0.35 * final.right)
+    sun_data = bpy.data.lights.new("Sun", "SUN")
+    sun_data.energy = 3.0
+    sun_data.use_shadow = False
+    sun = add_object("Sun", sun_data)
+    sun.rotation_mode = "QUATERNION"
+    sun.rotation_quaternion = Vector(direction).to_track_quat("Z", "Y")
+
+
+def setup_output(scene: bpy.types.Scene, job: dict) -> None:
+    render = scene.render
+    render.resolution_x, render.resolution_y = job["width"], job["height"]
+    render.resolution_percentage = 100
+    render.fps = job["fps"]
+    settings = render.image_settings
+    if hasattr(settings, "media_type"):
+        settings.media_type = "IMAGE"
+    settings.file_format = "PNG"
+    settings.color_mode = "RGB"
+    settings.compression = 15
+    scene.view_settings.view_transform = "Standard"
+    scene.frame_start, scene.frame_end = 1, job["frames"]
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("job", type=Path)
+    parser.add_argument("--still", type=Path, help="render a single frame to this PNG")
+    parser.add_argument("--frame", type=int, help="frame for --still, default: last")
+    args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:])
+    job = json.loads(args.job.read_text())
+    points, progress = np.array(job["points"]), np.array(job["progress"])
+
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    setup_engine(scene, job)
+    setup_output(scene, job)
+    world = bpy.data.worlds.new("World")
+    world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.002, 0.003, 0.006, 1)
+    scene.world = world
+    add_earth(job["texture"])
+    add_atmosphere()
+    animate(job, points, progress, add_route(points), add_plane())
+
+    if args.still:
+        scene.frame_set(args.frame or job["frames"])
+        scene.render.filepath = str(args.still.resolve())
+        bpy.ops.render.render(write_still=True)
+        return
+
+    total, started = job["frames"], time.monotonic()
+    done = 0
+
+    def on_write(*_):
+        nonlocal done
+        done += 1
+        log(f"FRAME {done}/{total}")
+
+    bpy.app.handlers.render_write.append(on_write)
+    out = args.job.resolve().parent / "frames"
+    out.mkdir(exist_ok=True)
+    scene.render.filepath = str(out / "####")
+    bpy.ops.render.render(animation=True)
+    elapsed = time.monotonic() - started
+    log(f"RENDERED {done} frames in {elapsed:.1f} s ({elapsed / max(done, 1):.2f} s/frame)")
+    if done != total:
+        raise RuntimeError(f"Nur {done} von {total} Frames gerendert.")
+
+
+main()

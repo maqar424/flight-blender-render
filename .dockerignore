@@ -4,4 +4,7 @@
 .venv
 data
 assets
+samples
+tests
+.pytest_cache
 **/__pycache__
