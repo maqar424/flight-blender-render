@@ -170,9 +170,13 @@ Timestamp,UTC,Callsign,Position,Altitude,Speed,Direction
 - Danach Fortschrittsanzeige (Polling alle 2 s) mit dem zuletzt gerenderten Bild (`GET /jobs/{id}/frame.jpg`, verkleinert), am Ende
   an derselben Stelle `<video>`-Player + Download-Link. Kein Framework nötig.
 - Hintergrund: schlicht dunkel. Der Schalter „Weltraum“ (beim Laden immer aus) zeigt eine langsam drehende Erde vor Sternen
-  (360°-Streifen der Sternkarte, zieht nahtlos in 90 min einmal herum), 5 Flugzeuge kreisen darum (`background.js`, reines WebGL 2
+  (360°-Streifen der Sternkarte, zieht nahtlos in 90 min einmal herum), 15 Flugzeuge kreisen darum (`background.js`, reines WebGL 2
   ohne Bibliothek). Dezent halten. Fehlen WebGL oder die Texturen, geht der Schalter wieder aus.
-- Flugzeuge dort: Größen nach den echten Maßen, aber abgeschwächt (`SIZE_EXP`), Startpositionen zufällig. Lichter wie in echt:
+- Flugzeuge dort: alle 5 Modelle in allen 3 Lackierungen, Größen nach den echten Maßen, aber abgeschwächt (`SIZE_EXP`). Zufällige
+  Großkreise **im Bezugssystem der Erde**: Die Erddrehung trägt sie mit, wer nach Westen fliegt, steht im Bild fast still. Dahinter
+  dezente Kondensstreifen, die verblassen (`TRAIL_LIFE`): einer je Triebwerk, sichtbar erst eine Spannweite dahinter
+  (`TRAIL_GAP`), weil der Wasserdampf erst abkühlen muss, und danach laufen sie zu einem zusammen (`TRAIL_MERGED`).
+  Lichter wie in echt:
   Rot/Grün/Weiß dauerhaft, weiße Strobes und rote Beacons blinken.
 - Nur wenn der Weltraum an ist, gibt es den Schalter „Plane Spotting“: Er blendet alles außer dem Titel und sich selbst aus.
 
