@@ -25,7 +25,7 @@ Auftrag. Beide Container entstehen aus diesem Repo, jeder Rechner baut nur den, 
 | | Website | Renderer |
 |---|---|---|
 | Rechner | Linux mit Docker und Compose v2 | dasselbe, dazu am besten NVIDIA-Grafikkarte, Treiber und NVIDIA Container Toolkit |
-| Arbeitsspeicher | etwa 150 MB, für den Hintergrund einmal kurz 900 MB | 16 GB, davon vor jedem Video kurz 10 GB |
+| Arbeitsspeicher | etwa 150 MB, beim allerersten Start einmal kurz 3,5 GB | 16 GB, davon vor jedem Video kurz 10 GB |
 | Image | 1,2 GB | 2,7 GB |
 
 Einrichtung eines Render-Rechners: [SETUP-VM.md](SETUP-VM.md) (ohne Proxmox gelten nur die Abschnitte ab 4). Danach darf
@@ -86,8 +86,11 @@ Das gilt auch für den Umstieg von Version 1.0, in der alles in einem Container 
 blockiert der alte Container den Port. Videos und Texturen bleiben dabei erhalten.
 
 Beim ersten Start laden beide Container Erdtextur und Sternkarte nach `./assets` (rund 900 MB, dauert ein paar Minuten, danach
-bleiben etwa 500 MB liegen). Die Website braucht sie nur für ihren Hintergrund, und auf demselben Rechner teilen sie sich die
-Dateien. Klappt das bei der Erde nicht, die acht Dateien `world.topo.bathy.200412.3x21600x21600.A1.jpg` bis
+bleiben etwa 500 MB liegen). Die Website braucht sie nur für ihren Hintergrund und ist solange schon benutzbar. Auf demselben Rechner
+teilen sich beide die Dateien, auf einen anderen kann man den fertigen Ordner `assets/` auch einfach kopieren. Das erspart einem
+kleinen Server die 3,5 GB Arbeitsspeicher, die das Umwandeln der Sternkarte kurz braucht.
+
+Klappt das Herunterladen der Erde nicht, die acht Dateien `world.topo.bathy.200412.3x21600x21600.A1.jpg` bis
 `…D2.jpg` von der [NASA-Seite](https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-topography-bathymetry)
 laden und als `A1.jpg` bis `D2.jpg` in `assets/earth/` ablegen. `earth_8k.jpg` und `earth_32k.jpg` aus älteren Versionen werden
 nicht mehr gebraucht.
