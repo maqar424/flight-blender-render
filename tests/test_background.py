@@ -33,6 +33,9 @@ def test_fleet_fits_into_the_buffers():
         low, high = positions.min(axis=0) * 1.1 / 32767, positions.max(axis=0) * 1.1 / 32767
         assert left[0] == -right[0] and left[1:] == right[1:]
         assert 0.85 * low[0] > left[0] > 1.01 * low[0]  # at the left tip, near the winglet
+        exhausts = np.array(plane["exhausts"])
+        assert len(exhausts) in (1, 2) and (np.diff(exhausts[:, 0]) > 0).all()  # from the inside to the outside
+        assert (exhausts[:, 0] > 0).all() and (exhausts[:, 0] < right[0]).all() and (exhausts[:, 1] > low[1]).all()
         assert tail[0] == 0 and tail[1] < 0.8 * low[1] and top[2] > 0 > bottom[2]
     assert dict(zip(PLANES, (plane["flashes"] for plane in fleet))) == {
         "a320": 2, "a340-600": 2, "b747-8": 1, "global-7500": 1, "citation": 1}
@@ -42,7 +45,7 @@ def test_fleet_fits_into_the_buffers():
 def test_liveries_share_the_shape(model):
     first, *others = (build_with_lights(model, livery, background.DETAIL) for livery in PLANES[model].liveries)
     for other in others:
-        for index in (0, 1, 3):  # vertices, quads and lights
+        for index in (0, 1, 3, 4):  # all but the colours
             np.testing.assert_array_equal(first[index], other[index])
 
 

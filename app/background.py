@@ -76,8 +76,8 @@ def planes() -> bytes:
 
     Little-endian buffers for WebGL: int16 positions, uint16 triangles and for each livery uint8 sRGB colours.
 
-    Also the size relative to the largest one, the places of the lights and how often the strobes flash in a row,
-    which is twice at Airbus.
+    Also the size relative to the largest one, the places of the lights and of the exhausts on the right, and how often
+    the strobes flash in a row, which is twice at Airbus.
     """
     metres = {model: max(plane.length, 2 * max(section[0] for part in plane.surfaces for section in part.sections))
               for model, plane in PLANES.items()}
@@ -89,10 +89,11 @@ def planes() -> bytes:
     fleet = []
     for model, plane in PLANES.items():
         painted = [build_with_lights(model, livery, DETAIL) for livery in plane.liveries]
-        vertices, quads, _, lights = painted[0]  # the liveries differ only in the colours
+        vertices, quads, _, lights, exhausts = painted[0]  # the liveries differ only in the colours
         fleet.append({"positions": pack(vertices * 32767 / 1.1, "<i2"),
-                      "colors": [pack(_encode(colors), "u1") for _, _, colors, _ in painted],
+                      "colors": [pack(_encode(colors), "u1") for _, _, colors, *_ in painted],
                       "triangles": pack(quads[:, [0, 1, 2, 0, 2, 3]], "<u2"),
                       "size": round((metres[model] / largest) ** SIZE_EXP, 3), "lights": lights.round(4).tolist(),
+                      "exhausts": exhausts.round(4).tolist(),
                       "flashes": 2 if model in AIRBUS else 1})
     return json.dumps(fleet).encode()

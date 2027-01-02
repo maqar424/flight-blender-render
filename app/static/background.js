@@ -17,8 +17,13 @@ const SKY_FADE = 1.5;            // seconds, when the stars are loaded
 // The aircraft fly in all directions relative to the ground and are carried along by the turning earth.
 const HEIGHTS = [1.03, 1.065];   // distance from the centre of the earth, a different one for each aircraft
 const PERIODS = [220, 300];      // seconds for once around the earth
+
+// Contrails as in reality: the water vapour in the exhaust has to cool down for about a third of a second before it
+// condenses on the soot and freezes. So they begin one wingspan behind the engines and not at the aircraft. Each
+// engine leaves its own one, and they grow together while they get wider.
+const TRAIL_GAP = 1, TRAIL_FORMING = 1;  // wingspans: behind the engines, and from there to the full strength
 const TRAIL_LIFE = 24;           // seconds until a contrail is gone
-const TRAIL_WIDTH = [0.0025, 0.008];  // half of it, behind the aircraft and at the end, in earth radii
+const TRAIL_WIDTH = [0.003, 0.009];  // half of it for one engine, at the beginning and at the end, in earth radii
 const TRAIL_STRENGTH = 0.55, TRAIL_STEPS = 48;
 
 // Lights as on real aircraft: red (left), green (right) and white (tail) shine all the time, white strobes
@@ -117,36 +122,48 @@ void main() {
   color = vec4(encode(albedo * (0.25 + 0.85 * max(dot(normal, SUN), 0.0))), 1);
 }`;
 
-// A ribbon that faces the viewer. It follows from the place of the aircraft, because that flies along a great circle.
+// A ribbon that faces the viewer, for the contrails of all engines of an aircraft. It follows from the place of the
+// aircraft, because that flies along a great circle.
 const TRAIL_VERTEX = `#version 300 es
 uniform mat4 place;
 uniform vec2 halfView;
 uniform float speed, pixel;  // radians per second; height of a pixel at distance 1
+uniform vec2 engines;        // distance of the inner and outer ones from the middle, the same if there is only one
+uniform float exhaust, span;  // along the fuselage; from tip to tip; all three in units of the model
 out vec3 world, up;
-out float age, across;
+out float age, formed, across, width;
+flat out vec2 strands;
 void main() {
   age = float(gl_VertexID >> 1) / ${TRAIL_STEPS.toFixed(1)};
-  across = float(gl_VertexID & 1) * 2.0 - 1.0;
-  float radius = length(place[3].xyz);
-  float angle = 0.8 * length(place[1].xyz) / radius + speed * ${TRAIL_LIFE.toFixed(1)} * age;  // starts at the tail
+  float radius = length(place[3].xyz), unit = length(place[1].xyz), flown = speed * ${TRAIL_LIFE.toFixed(1)} * age;
+  float angle = (${TRAIL_GAP.toFixed(2)} * span - exhaust) * unit / radius + flown;
+  formed = flown * radius / (${TRAIL_FORMING.toFixed(2)} * span * unit);
   vec3 top = place[3].xyz / radius, nose = normalize(place[1].xyz);
   up = top * cos(angle) - nose * sin(angle);
   vec3 along = nose * cos(angle) + top * sin(angle), camera = vec3(0, 0, ${DISTANCE.toFixed(1)}) - up * radius;
-  float width = max(mix(${TRAIL_WIDTH.map(width => width.toFixed(4)).join(", ")}, age), pixel * length(camera));
-  world = up * radius + normalize(cross(along, camera)) * across * width;
+  width = max(mix(${TRAIL_WIDTH.map(width => width.toFixed(4)).join(", ")}, age), pixel * length(camera));
+  vec3 side = normalize(cross(along, camera));
+  strands = engines * abs(dot(place[0].xyz, side));  // from the side they are behind each other
+  across = (float(gl_VertexID & 1) * 2.0 - 1.0) * (strands.y + width);
+  world = up * radius + side * across;
   float depth = ${DISTANCE.toFixed(1)} - world.z;
   gl_Position = vec4(world.xy / halfView, (depth - 5.0) / 2.0 * depth, depth);
 }`;
 
 const TRAIL_FRAGMENT = COMMON + `
 in vec3 world, up;
-in float age, across;
+in float age, formed, across, width;
+flat in vec2 strands;
 out vec4 color;
 void main() {
   vec3 ray = normalize(world - vec3(0, 0, ${DISTANCE.toFixed(1)}));
   float closest = -ray.z * ${DISTANCE.toFixed(1)};
   if (world.z < 0.2 && ${(DISTANCE ** 2).toFixed(1)} - closest * closest < 1.0) discard;  // behind the earth
-  float strength = ${TRAIL_STRENGTH} * smoothstep(0.0, 0.03, age) * pow(1.0 - age, 1.5) * (1.0 - across * across);
+  vec4 off = (across + vec4(strands, -strands)) / width, thick = max(1.0 - off * off, 0.0);  // one for each engine
+  if (strands.x == strands.y) thick.yw = vec2(0);
+  vec4 clear = 1.0 - thick;
+  float cover = 1.0 - clear.x * clear.y * clear.z * clear.w;  // where they overlap it does not get brighter and brighter
+  float strength = ${TRAIL_STRENGTH} * cover * smoothstep(0.0, 1.0, formed) * pow(1.0 - age, 1.5);
   color = vec4(encode(vec3(0.15 + 0.85 * max(dot(normalize(up), SUN), 0.0))), 1) * strength;
 }`;
 
@@ -254,16 +271,19 @@ function earthTurn(seconds) {
   });
 }
 
-/** Great circles in the system of the earth, different on every visit. */
-function randomOrbits(count) {
-  const between = ([low, high], part) => low + (high - low) * part;
-  return Array.from({length: count}, (_, index) => ({
-    inclination: Math.acos(1 - 2 * Math.random()),  // no direction is preferred; above 90 degrees it goes east
-    direction: 2 * Math.PI * Math.random(),
-    start: 2 * Math.PI * Math.random(),
-    speed: 2 * Math.PI / between(PERIODS, Math.random()),
-    radius: between(HEIGHTS, index / (count - 1)),
-  }));
+/** Great circles in the system of the earth. Every visit begins differently, but always with some aircraft in front. */
+function randomOrbits(count, seconds) {
+  const between = ([low, high], part) => low + (high - low) * part, turn = earthTurn(seconds);
+  for (;;) {
+    const orbits = Array.from({length: count}, (_, index) => ({
+      inclination: Math.acos(1 - 2 * Math.random()),  // no direction is preferred; above 90 degrees it goes east
+      direction: 2 * Math.PI * Math.random(),
+      start: 2 * Math.PI * Math.random(),
+      speed: 2 * Math.PI / between(PERIODS, Math.random()),
+      radius: between(HEIGHTS, index / (count - 1)),
+    }));
+    if (orbits.filter(orbit => planePlace(orbit, seconds, 1, turn)[14] > 0.5).length >= count / 3) return orbits;
+  }
 }
 
 /** Brightness of a light that flashes once or several times in a row, then pauses. */
@@ -306,7 +326,9 @@ export async function create(canvas) {
   ]);
 
   const planes = models.flatMap(model => model.colors.map(() => model));  // one for each livery
-  const orbits = randomOrbits(planes.length), delays = orbits.map(() => 10 * Math.random());  // not all flash together
+  const calm = matchMedia("(prefers-reduced-motion: reduce)");  // then it is a still picture
+  const orbits = randomOrbits(planes.length, calm.matches ? 0 : performance.now() / 1000);
+  const delays = orbits.map(() => 10 * Math.random());  // not all flash together
   let sky, earth, plane, trail, light, fleet, tiles, fadeStart;
   function setup() {
     sky = program(gl, FULL_VERTEX, SKY_FRAGMENT);
@@ -387,6 +409,10 @@ export async function create(canvas) {
     places.forEach((place, index) => {
       gl.uniformMatrix4fv(trail.place, false, place);
       gl.uniform1f(trail.speed, orbits[index].speed);
+      const {exhausts, lights} = planes[index], inner = exhausts[0], outer = exhausts.at(-1);
+      gl.uniform2f(trail.engines, inner[0], outer[0]);
+      gl.uniform1f(trail.exhaust, (inner[1] + outer[1]) / 2);
+      gl.uniform1f(trail.span, 2 * lights[1][0]);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 2 * TRAIL_STEPS + 2);
     });
     gl.depthMask(true);
@@ -398,7 +424,6 @@ export async function create(canvas) {
     gl.disable(gl.BLEND);
   }
 
-  const calm = matchMedia("(prefers-reduced-motion: reduce)");  // then it is a still picture
   let request = 0, on = false;
   function next(time) {
     draw(calm.matches ? 0 : time / 1000, calm.matches);
