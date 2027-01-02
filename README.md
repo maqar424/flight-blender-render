@@ -1,50 +1,122 @@
 # Flight Render Container
 
 Flugdaten von Flightradar24 (CSV/KML) hochladen, kurzes MP4 mit animierter Flugroute über der Erde herunterladen.
-Gerendert wird mit Blender 5.2 LTS headless auf der GPU, alles in einem Docker-Container. Proof of Concept.
+Gerendert wird mit Blender 5.2 LTS, am besten auf einer NVIDIA-Grafikkarte. Proof of Concept.
 
-## Voraussetzungen
+## Aufbau
 
-Linux mit NVIDIA-GPU, NVIDIA-Treiber, Docker mit Compose v2 und NVIDIA Container Toolkit.
-Einrichtung: [SETUP-VM.md](SETUP-VM.md) (ohne Proxmox gelten nur die Abschnitte ab 4).
+Es gibt zwei Docker-Container. Sie können auf demselben Rechner laufen oder auf zwei verschiedenen:
 
-```bash
-bash scripts/check_host.sh      # darf keinen FEHLER zeigen
 ```
+Rechner, der immer an ist                      Rechner mit Grafikkarte (darf aus sein)
+┌─────────────────────────────┐                ┌─────────────────────────────┐
+│ Website                     │ ◀── „Gibt es ──│ Renderer                    │
+│ Formular, Warteschlange,    │    etwas zu    │ Blender und ffmpeg          │
+│ fertige Videos              │      tun?“     │                             │
+│ docker-compose.yml          │ ── Auftrag ──▶ │ docker-compose.render.yml   │
+│                             │ ◀─── Video ─── │                             │
+└─────────────────────────────┘                └─────────────────────────────┘
+```
+
+Der Renderer meldet sich bei der Website, nie umgekehrt. Er muss also nur ihre Adresse kennen und braucht selbst keinen offenen
+Port. Ist gerade keiner verbunden, warten die Aufträge. Es dürfen auch mehrere Renderer verbunden sein, jeder bearbeitet dann einen
+Auftrag. Beide Container entstehen aus diesem Repo, jeder Rechner baut nur den, den er braucht.
+
+| | Website | Renderer |
+|---|---|---|
+| Rechner | Linux mit Docker und Compose v2 | dasselbe, dazu am besten NVIDIA-Grafikkarte, Treiber und NVIDIA Container Toolkit |
+| Arbeitsspeicher | etwa 150 MB, für den Hintergrund einmal kurz 900 MB | 16 GB, davon vor jedem Video kurz 10 GB |
+| Image | 1,2 GB | 2,7 GB |
+
+Einrichtung eines Render-Rechners: [SETUP-VM.md](SETUP-VM.md) (ohne Proxmox gelten nur die Abschnitte ab 4). Danach darf
+`bash scripts/check_host.sh` keinen FEHLER zeigen.
 
 ## Start
 
+Auf jedem Rechner dieses Repo klonen. Was dort läuft, steht in der Datei `.env` im selben Ordner; der Befehl ist immer derselbe:
+
 ```bash
-docker compose up --build       # danach http://<ip>:8000
-docker compose run --rm render bash scripts/gpu_check.sh   # optional: GPU im Container prüfen
+docker compose up -d --build
 ```
 
-Beim ersten Start lädt der Container Erdtextur und Sternkarte nach `./assets` (rund 900 MB, dauert ein paar Minuten, danach
-bleiben etwa 500 MB liegen). Klappt das bei der Erde nicht, die acht Dateien `world.topo.bathy.200412.3x21600x21600.A1.jpg` bis
+**Nur die Website:** keine `.env` nötig. Danach `http://<ip>:8000` öffnen.
+
+**Nur der Renderer:**
+
+```bash
+COMPOSE_FILE=docker-compose.render.yml
+COMPOSE_PROFILES=gpu
+SERVER_URL=http://192.168.1.10:8000
+WORKER_NAME=gpu
+```
+
+**Beides auf einem Rechner:**
+
+```bash
+COMPOSE_FILE=docker-compose.yml:docker-compose.render.yml
+COMPOSE_PROFILES=gpu
+SERVER_URL=http://web:8000
+WORKER_NAME=gpu
+```
+
+- `SERVER_URL` ist die Adresse der Website, vom Render-Rechner aus gesehen: IP oder Name im Heimnetz, oder bei
+  [Tailscale](https://tailscale.com) die 100er-IP oder der volle MagicDNS-Name (`http://heimserver.mein-tailnet.ts.net:8000`).
+  Tailscale läuft dabei auf den Rechnern selbst, nicht in den Containern. `localhost` geht nicht, damit meint der Container sich
+  selbst; `web` ist der Name des anderen Containers und gilt nur, wenn beide zusammen starten.
+- `WORKER_NAME` ist frei wählbar und erscheint auf der Website.
+- Ohne NVIDIA-Grafikkarte heißt das Profil `cpu`. Das ist viel langsamer, siehe „Renderzeiten“. Meldet Docker beim Start mit `gpu`
+  `could not select device driver "nvidia"`, fehlt das NVIDIA Container Toolkit.
+
+Ob die Verbindung steht, zeigt die Website unter dem Knopf „Rendern“, und der Renderer schreibt es in sein Log, samt Grund, wenn es
+nicht klappt:
+
+```bash
+docker compose logs -f
+docker compose run --rm render-gpu bash scripts/gpu_check.sh   # optional: Grafikkarte im Container prüfen
+```
+
+**Aktualisieren:** auf allen Rechnern `git pull` und wieder `docker compose up -d --build`. Passen die Versionen nicht zusammen, sagt
+die Website das.
+
+**Umstellen:** Soll auf einem Rechner etwas anderes laufen als bisher, zuerst `docker compose down`, dann `.env` ändern und neu starten.
+Das gilt auch für den Umstieg von Version 1.0, in der alles in einem Container lief: `docker compose down` **vor** dem `git pull`, sonst
+blockiert der alte Container den Port. Videos und Texturen bleiben dabei erhalten.
+
+Beim ersten Start laden beide Container Erdtextur und Sternkarte nach `./assets` (rund 900 MB, dauert ein paar Minuten, danach
+bleiben etwa 500 MB liegen). Die Website braucht sie nur für ihren Hintergrund, und auf demselben Rechner teilen sie sich die
+Dateien. Klappt das bei der Erde nicht, die acht Dateien `world.topo.bathy.200412.3x21600x21600.A1.jpg` bis
 `…D2.jpg` von der [NASA-Seite](https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-topography-bathymetry)
 laden und als `A1.jpg` bis `D2.jpg` in `assets/earth/` ablegen. `earth_8k.jpg` und `earth_32k.jpg` aus älteren Versionen werden
 nicht mehr gebraucht.
 
-Jeder Job liegt unter `data/jobs/<id>/` (Upload, `job.json`, `log.txt`, `video.mp4`). Alte Jobs löscht niemand automatisch.
+Jeder Auftrag liegt auf dem Rechner der Website unter `data/jobs/<id>/` (Upload, `job.json`, `log.txt`, `video.mp4`). Alte
+Aufträge löscht niemand automatisch. Löscht man den Ordner eines wartenden oder laufenden Auftrags, ist dieser abgebrochen.
 
-> Nur im Heimnetz betreiben: Es gibt keine Anmeldung.
+> Nur im Heimnetz oder über ein VPN wie Tailscale betreiben: Es gibt keine Anmeldung, und die Verbindung ist nicht verschlüsselt.
+> Wer nicht möchte, dass sich jeder im Netz als Renderer verbinden kann, trägt auf allen Rechnern denselben `WORKER_TOKEN` ein.
 
 ## Konfiguration
 
-Alle Variablen sind optional. `.env.example` nach `.env` kopieren und anpassen, danach `docker compose up -d`.
+Nur `SERVER_URL` beim Renderer ist Pflicht. Alle Werte stehen in `.env.example`, die Datei kann als Vorlage für `.env` dienen. Nach
+einer Änderung `docker compose up -d`.
 
 | Variable | Default | Bedeutung |
 |---|---|---|
-| `PORT` | 8000 | Port auf dem Host |
+| **Beide** | | |
 | `PUID`, `PGID` | 1000 | Nutzer, dem `data/` und `assets/` gehören |
-| `MAX_UPLOAD_MB` | 20 | Maximale Upload-Größe |
+| `WORKER_TOKEN` | leer | Gemeinsames Passwort, damit sich nur eigene Renderer verbinden |
+| **Renderer** | | |
+| `SERVER_URL` | – | Adresse der Website |
+| `WORKER_NAME` | renderer | Name auf der Website |
 | `RENDER_ENGINE` | eevee | `eevee` oder `cycles` (OptiX) |
 | `GPU_BACKEND` | leer | `opengl` oder `vulkan` erzwingen |
-| `ALLOW_CPU` | 0 | 1 = ohne GPU rendern, sehr langsam |
+| `CYCLES_SAMPLES` | 48 | Samples pro Pixel, nur Cycles |
+| `EARTH_VRAM_MB` | leer | Grafikspeicher für die Erdtextur, leer = passend zur Karte, siehe „Erdtextur“ |
+| **Website** | | |
+| `PORT` | 8000 | Port auf dem Host |
+| `MAX_UPLOAD_MB` | 20 | Maximale Upload-Größe |
 | `WIDTH`, `HEIGHT` | 1920, 1080 | Vorausgewählte Auflösung |
 | `FPS` | 30 | Vorausgewählte Bildrate, 1 bis 120 |
-| `CYCLES_SAMPLES` | 48 | Samples pro Pixel, nur Cycles |
-| `EARTH_VRAM_MB` | 3500 | Grafikspeicher für die Erdtextur, siehe „Erdtextur“ |
 | `DURATION_EXP`, `MIN_S`, `MAX_S` | 0.5, 4, 15 | Videolänge: `10 * (km / 10260) ^ EXP`, begrenzt auf MIN bis MAX |
 | `START_HOLD_S` | 1 | Kamerafahrt vor dem Start in Sekunden, das Flugzeug steht noch |
 | `ZOOM_OUT_S` | 4 | Zoom auf den ganzen Globus nach der Landung in Sekunden |
@@ -91,7 +163,7 @@ Die Modelle sind vereinfacht und im Video alle gleich groß. Die Lackierungen ze
 Maße und Farben stehen in `render/planes.py`. Nach einer Änderung dort die Vorschaubilder im Formular neu erzeugen:
 
 ```bash
-docker compose run --rm -v ./render:/srv/render -v ./app/static/planes:/out render /opt/blender/blender -b --factory-startup \
+docker compose run --rm -v ./render:/srv/render -v ./app/static/planes:/out render-gpu /opt/blender/blender -b --factory-startup \
   --python-exit-code 1 --python render/plane_previews.py -- /out
 ```
 
@@ -103,9 +175,22 @@ Seitenverhältnis bis 4:1. „Preview“ behält das Seitenverhältnis und verkl
 
 ## Bildrate
 
-Zur Wahl stehen 30, 60 und 120 Bilder pro Sekunde (per API 1 bis 120). Die Renderzeit wächst mit: Ein 4K-Bild braucht auf einer
-RTX 2070 Super etwa 1,3 s, 10 Sekunden Flug also rund 7 Minuten bei 30 fps und rund 30 Minuten bei 120 fps. „Preview“ rendert
-höchstens 30 fps. 4K mit 120 fps spielen viele Geräte nicht flüssig ab.
+Zur Wahl stehen 30, 60 und 120 Bilder pro Sekunde (per API 1 bis 120). Die Renderzeit wächst mit. „Preview“ rendert höchstens 30 fps.
+4K mit 120 fps spielen viele Geräte nicht flüssig ab.
+
+## Renderzeiten
+
+Gemessen mit einer RTX 2070 Super und, ohne Grafikkarte, auf den 6 Kernen eines i5-9600K, bei 30 fps und für das ganze Video:
+
+| | Kurzstrecke (Köln–Mallorca) | Langstrecke (Frankfurt–Singapur) | pro Bild |
+|---|---|---|---|
+| Grafikkarte, Preview | gut 1 min | knapp 2 min | 0,16 s |
+| Grafikkarte, Full HD | 2½ min | knapp 4 min | 0,36 s |
+| Grafikkarte, 4K | 7 min | 11 min | 1,3 s |
+| CPU, Preview | 40 min | gut 1 h | 9 s |
+| CPU, Full HD | knapp 2 h | gut 3 h | 25 s |
+
+Davon gehen etwa 30 s für die Erdtextur und den Start von Blender ab, bevor das erste Bild erscheint.
 
 ## Erdtextur
 
@@ -114,16 +199,22 @@ jeder Job aus, welche Teile der Erde die Kamera wie nah sieht, und schneidet nur
 
 - Jede Kachel hat mindestens zwei Texturpixel pro Videopixel, mehr ist nicht sichtbar. Hat die Vorlage nicht so viele, ist die Kachel
   eine exakte Kopie der Vorlage.
-- Die Kacheln sind unkomprimiert, es gibt also keinen zweiten JPEG-Verlust. Sie liegen während des Jobs in `data/jobs/<id>/earth`
+- Die Kacheln sind unkomprimiert, es gibt also keinen zweiten JPEG-Verlust. Sie liegen während des Auftrags im Renderer-Container
   (bis etwa 2 GB) und werden danach gelöscht.
-- Das Zuschneiden dauert 3 s (Kurzstrecke) bis 25 s (Langstrecke in 4K) und braucht bis zu 8 GB Arbeitsspeicher.
+- Das Zuschneiden dauert 20 bis 25 s und braucht bis zu 10 GB Arbeitsspeicher.
 
 Brauchen die Kacheln mehr als `EARTH_VRAM_MB`, werden alle etwas gröber; `log.txt` zeigt das in der Zeile `EARTH` als `headroom`
-unter 2. Mit dem Default belegt ein Langstrecken-Render in 4K etwa 6,5 GB. Auf kleineren Karten den Wert senken.
+unter 2. Ohne Angabe richtet sich der Wert nach der Grafikkarte: Bei 8 GB sind es 3500 MB, ein Langstrecken-Render in 4K belegt dann
+insgesamt etwa 6,5 GB.
 
 ## Weboberfläche
 
-Während des Renderns zeigt die Seite etwa alle zwei Sekunden das zuletzt fertige Bild, am Ende steht dort das Video.
+Unter dem Knopf „Rendern“ stehen die verbundenen Renderer mit ihrer Hardware. Sind es mehrere, kann man einen auswählen.
+„Automatisch“ nimmt den nächsten freien, einen ohne Grafikkarte aber nur, wenn keiner mit Grafikkarte verbunden ist.
+
+Fehler in den Flugdaten zeigt die Seite sofort. Danach wartet der Auftrag auf einen Renderer. Man kann die Seite schließen, unter
+ihrer Adresse geht es später weiter. Während des Renderns zeigt sie etwa alle zwei Sekunden das zuletzt fertige Bild, am Ende steht
+dort das Video.
 
 Der Schalter „Weltraum“ oben rechts zeigt im Hintergrund die Erde vor einem sehr langsam ziehenden Sternenhimmel, umkreist von 15
 Flugzeugen (jedes Modell in jeder Lackierung), die jedes Mal woanders starten. Sie fliegen relativ zur Erde, drehen sich also mit
@@ -141,6 +232,7 @@ steht das Bild still. Beim allerersten Start geht der Schalter erst, wenn die Er
 ```bash
 curl -F file=@samples/fra-sin.csv -F title="FRA-SIN" -F quality=full \
   -F width=1080 -F height=1920 -F fps=60 -F plane=b747-8 -F livery=korean-air http://localhost:8000/jobs
+curl http://localhost:8000/workers               # verbundene Renderer; Auswahl beim Hochladen mit -F worker=<name>
 curl http://localhost:8000/jobs/<id>             # state, progress, message, frame
 curl -O http://localhost:8000/jobs/<id>/frame.jpg # zuletzt gerendertes Bild, nur während des Renderns
 curl -O http://localhost:8000/jobs/<id>/video.mp4
@@ -153,12 +245,10 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt pytest
 .venv/bin/python -m pytest
 ```
 
-Ein einzelnes Testbild der Szene aus einer vorhandenen `job.json` (der erste Befehl schneidet die Erdtextur neu zu):
+Ein einzelnes Testbild aus einer vorhandenen `job.json`, hier Bild 150, auf dem Render-Rechner:
 
 ```bash
-docker compose run --rm render python -m app.texture /data/jobs/<id>/job.json
-docker compose run --rm render /opt/blender/blender -b --factory-startup --python-exit-code 1 \
-  --python render/scene.py -- /data/jobs/<id>/job.json --still /data/still.png --frame 150
+docker compose run --rm -v ./data:/data render-gpu python -m worker.still /data/job.json /data/still.png 150
 ```
 
 ## Annahmen
@@ -169,11 +259,17 @@ docker compose run --rm render /opt/blender/blender -b --factory-startup --pytho
 - Routen unter 5 km werden abgelehnt.
 - Flugzeug und Linie skalieren mit dem Kameraabstand, damit sie bei jedem Zoom lesbar bleiben.
 - Die Steigung des Flugzeugs ist gedämpft, weil die überhöhte Flughöhe sonst fast senkrechte Steigflüge ergibt.
-- Bekommt EEVEE keinen GPU-Kontext, rendert der Job automatisch mit Cycles. Ohne jede GPU bricht er mit einer Meldung ab.
+- Der Renderer nimmt beim Start die beste Hardware, die Blender findet: EEVEE auf der Grafikkarte, sonst Cycles auf der Grafikkarte
+  (OptiX, CUDA), sonst EEVEE auf der CPU. Die Videos sehen überall gleich aus. Fällt die Grafikkarte später aus, bricht der Auftrag
+  mit einer Meldung ab, statt unbemerkt auf der CPU weiterzurechnen.
+- Meldet sich ein Renderer eine Minute lang nicht, beginnt sein Auftrag bei einem anderen oder nach dem Neustart von vorn, aber nur
+  einmal. Startet die Website neu, rendern die Renderer einfach weiter und liefern danach ab.
 
 ## Bekannte Grenzen
 
-- Es läuft immer nur ein Job. Ein Neustart des Containers bricht laufende und wartende Jobs ab.
+- Ein Renderer bearbeitet immer nur einen Auftrag. Startet er mittendrin neu, beginnt dieser von vorn.
+- Unterstützt werden nur Grafikkarten von NVIDIA. Die anderer Hersteller bleiben ungenutzt, dann rendert die CPU.
+- Die Website zeigt nur den Auftrag aus ihrer Adresse, es gibt keine Liste aller Aufträge.
 - Bei kurzen Strecken in 4K ist die NASA-Vorlage selbst die Grenze: Ein Texturpixel (500 m) ist dort bis zu 2,5 Videopixel breit.
 - Routen über mehr als den halben Globus passen am Ende nicht ganz ins Bild.
 - Die Dateien in `samples/` sind synthetisch.

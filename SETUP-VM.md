@@ -99,6 +99,8 @@ bash scripts/check_host.sh
 Für `git clone` braucht die VM einen bei GitHub hinterlegten SSH-Schlüssel. Ohne GitHub reicht statt `git clone` ein Kopieren des ganzen Ordners inklusive `.git`, z. B. in PowerShell:
 `scp -r C:\Users\kolja\Desktop\flight-blender-render <user>@<vm-ip>:~/`
 
+Die VM ist der Render-Rechner. Wie dort der Renderer startet und die Website findet, steht im [README](README.md), Abschnitt „Start“.
+
 Wenn `check_host.sh` ohne `FEHLER` durchläuft, kann Claude Code mit `PROMPT.md` loslegen.
 
 ## Bekannte Stolpersteine
