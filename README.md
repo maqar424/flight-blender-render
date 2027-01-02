@@ -67,6 +67,9 @@ WORKER_NAME=gpu
 - Ohne NVIDIA-Grafikkarte heißt das Profil `cpu`. Das ist viel langsamer, siehe „Renderzeiten“. Meldet Docker beim Start mit `gpu`
   `could not select device driver "nvidia"`, fehlt das NVIDIA Container Toolkit.
 
+Zeigt `id -u` auf einem der Rechner etwas anderes als 1000, gehören dort auch `PUID=` und `PGID=` mit den Zahlen von `id -u` und
+`id -g` in die `.env`. Sonst darf der Container nicht in `data/` und `assets/` schreiben (`Permission denied` im Log).
+
 Ob die Verbindung steht, zeigt die Website unter dem Knopf „Rendern“, und der Renderer schreibt es in sein Log, samt Grund, wenn es
 nicht klappt:
 
