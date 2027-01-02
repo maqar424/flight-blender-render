@@ -59,7 +59,7 @@ def _sky(path: Path) -> list[bytes]:
     table = _encode(np.clip(linear ** STAR_GAMMA * STAR_GAIN, 0, 1)).astype(int).tolist()
     with Image.open(path) as image:
         top, bottom = (round(image.height * part) for part in SKY_ROWS)
-        strip = image.convert("RGB").crop((0, top, image.width, bottom)).point(table * 3)
+        strip = image.crop((0, top, image.width, bottom)).convert("RGB").point(table * 3)
     return [_jpeg(Image.fromarray(tile), 82) for tile in split_ring(np.asarray(strip))]
 
 

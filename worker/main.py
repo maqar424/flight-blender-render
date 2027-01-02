@@ -29,7 +29,7 @@ def say(message: str) -> None:
     global _last
     if message != _last:
         _last = message
-        print(f"{time.strftime('%H:%M:%S')} {message}", flush=True)
+        print(message, flush=True)
 
 
 class Textures(threading.Thread):

@@ -1,9 +1,37 @@
-FROM ubuntu:24.04
+# Two images: "web" is the website, "render" has Blender. Each machine builds only the one it runs.
+FROM ubuntu:24.04 AS base
+
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates ffmpeg python3 python3-venv \
+    && rm -rf /var/lib/apt/lists/*
+
+# Blender keeps its config and shader cache in HOME; the containers run as an arbitrary user.
+RUN python3 -m venv /opt/venv && mkdir -p /home/app /data /assets /work && chmod 1777 /home/app /data /assets /work
+ENV HOME=/home/app PATH=/opt/venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+
+WORKDIR /srv
+
+
+FROM base AS web
+
+COPY requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir -r /tmp/requirements.txt
+
+COPY app app
+COPY render render
+COPY scripts scripts
+
+# Without this, the memory for preparing the large NASA pictures would never be given back (up to 1 GB).
+ENV MALLOC_MMAP_THRESHOLD_=1000000
+
+EXPOSE 8000
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+
+
+FROM base AS render
 
 ARG BLENDER_VERSION=5.2.6
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-        ca-certificates curl xz-utils ffmpeg python3 python3-venv \
+RUN apt-get update && apt-get install -y --no-install-recommends curl xz-utils \
         libegl1 libgl1 libglvnd0 libvulkan1 libx11-6 libxext6 libxi6 libxxf86vm1 libxfixes3 libxrender1 \
         libxkbcommon0 libsm6 libice6 \
     && rm -rf /var/lib/apt/lists/*
@@ -19,17 +47,12 @@ RUN set -eu; \
     rm -rf /tmp/dl; \
     /opt/blender/blender -b --version
 
-COPY requirements.txt /tmp/requirements.txt
-RUN python3 -m venv /opt/venv && /opt/venv/bin/pip install --no-cache-dir -r /tmp/requirements.txt
+COPY worker/requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir -r /tmp/requirements.txt
 
-# Blender keeps its config and shader cache in HOME; the container runs as an arbitrary user.
-RUN mkdir -p /home/app /data /assets && chmod 1777 /home/app /data /assets
-ENV HOME=/home/app PATH=/opt/venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
-
-WORKDIR /srv
 COPY app app
 COPY render render
 COPY scripts scripts
+COPY worker worker
 
-EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["python", "-m", "worker.main"]

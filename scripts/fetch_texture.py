@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import fcntl
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -110,6 +111,8 @@ def main() -> int:
         return 0
     with (assets / ".lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)  # website and renderer share the folder if they run on the same machine
+        for leftover in assets.glob(".download-*"):  # the container was stopped in the middle of it
+            shutil.rmtree(leftover, ignore_errors=True)
         if not stars.exists():
             fetch_stars(stars)
         return 0 if (earth / "base.png").is_file() or fetch_earth(earth) else 1
