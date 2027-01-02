@@ -175,7 +175,8 @@ Timestamp,UTC,Callsign,Position,Altitude,Speed,Direction
 - Flugzeuge dort: alle 5 Modelle in allen 3 Lackierungen, Größen nach den echten Maßen, aber abgeschwächt (`SIZE_EXP`). Zufällige
   Großkreise **im Bezugssystem der Erde**: Die Erddrehung trägt sie mit, wer nach Westen fliegt, steht im Bild fast still. Dahinter
   dezente Kondensstreifen, die verblassen (`TRAIL_LIFE`): einer je Triebwerk, sichtbar erst eine Spannweite dahinter
-  (`TRAIL_GAP`), weil der Wasserdampf erst abkühlen muss. Lichter wie in echt:
+  (`TRAIL_GAP`), weil der Wasserdampf erst abkühlen muss, und danach laufen sie zu einem zusammen (`TRAIL_MERGED`).
+  Lichter wie in echt:
   Rot/Grün/Weiß dauerhaft, weiße Strobes und rote Beacons blinken.
 - Nur wenn der Weltraum an ist, gibt es den Schalter „Plane Spotting“: Er blendet alles außer dem Titel und sich selbst aus.
 

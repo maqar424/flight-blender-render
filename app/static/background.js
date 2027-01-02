@@ -20,11 +20,12 @@ const PERIODS = [220, 300];      // seconds for once around the earth
 
 // Contrails as in reality: the water vapour in the exhaust has to cool down for about a third of a second before it
 // condenses on the soot and freezes. So they begin one wingspan behind the engines and not at the aircraft. Each
-// engine leaves its own one, and they grow together while they get wider.
+// engine leaves its own one, and the vortices behind the wings bring them together until there is only one left.
 const TRAIL_GAP = 1, TRAIL_FORMING = 1;  // wingspans: behind the engines, and from there to the full strength
-const TRAIL_LIFE = 24;           // seconds until a contrail is gone
+const TRAIL_LIFE = 36;           // seconds until a contrail is gone
+const TRAIL_MERGED = 0.45;       // part of this time until the contrails of all engines have become one
 const TRAIL_WIDTH = [0.003, 0.009];  // half of it for one engine, at the beginning and at the end, in earth radii
-const TRAIL_STRENGTH = 0.55, TRAIL_STEPS = 48;
+const TRAIL_STRENGTH = 0.55, TRAIL_STEPS = 72;
 
 // Lights as on real aircraft: red (left), green (right) and white (tail) shine all the time, white strobes
 // at the wing tips and red beacons above and below the fuselage flash 40 to 100 times per minute.
@@ -132,7 +133,7 @@ uniform vec2 engines;        // distance of the inner and outer ones from the mi
 uniform float exhaust, span;  // along the fuselage; from tip to tip; all three in units of the model
 out vec3 world, up;
 out float age, formed, across, width;
-flat out vec2 strands;
+out vec2 strands;
 void main() {
   age = float(gl_VertexID >> 1) / ${TRAIL_STEPS.toFixed(1)};
   float radius = length(place[3].xyz), unit = length(place[1].xyz), flown = speed * ${TRAIL_LIFE.toFixed(1)} * age;
@@ -144,6 +145,7 @@ void main() {
   width = max(mix(${TRAIL_WIDTH.map(width => width.toFixed(4)).join(", ")}, age), pixel * length(camera));
   vec3 side = normalize(cross(along, camera));
   strands = engines * abs(dot(place[0].xyz, side));  // from the side they are behind each other
+  strands *= 1.0 - smoothstep(0.0, ${TRAIL_MERGED.toFixed(2)}, age);
   across = (float(gl_VertexID & 1) * 2.0 - 1.0) * (strands.y + width);
   world = up * radius + side * across;
   float depth = ${DISTANCE.toFixed(1)} - world.z;
@@ -153,14 +155,15 @@ void main() {
 const TRAIL_FRAGMENT = COMMON + `
 in vec3 world, up;
 in float age, formed, across, width;
-flat in vec2 strands;
+in vec2 strands;
+uniform vec2 engines;
 out vec4 color;
 void main() {
   vec3 ray = normalize(world - vec3(0, 0, ${DISTANCE.toFixed(1)}));
   float closest = -ray.z * ${DISTANCE.toFixed(1)};
   if (world.z < 0.2 && ${(DISTANCE ** 2).toFixed(1)} - closest * closest < 1.0) discard;  // behind the earth
   vec4 off = (across + vec4(strands, -strands)) / width, thick = max(1.0 - off * off, 0.0);  // one for each engine
-  if (strands.x == strands.y) thick.yw = vec2(0);
+  if (engines.x == engines.y) thick.yw = vec2(0);
   vec4 clear = 1.0 - thick;
   float cover = 1.0 - clear.x * clear.y * clear.z * clear.w;  // where they overlap it does not get brighter and brighter
   float strength = ${TRAIL_STRENGTH} * cover * smoothstep(0.0, 1.0, formed) * pow(1.0 - age, 1.5);
