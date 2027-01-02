@@ -2,12 +2,14 @@
 """Download the NASA textures once: Blue Marble for the earth and the Deep Star Map for the sky.
 
 The eight earth files are kept exactly as NASA publishes them (86400x43200 pixels in total, 500 m per pixel);
-app/texture.py cuts the parts a video needs out of them. Existing files are kept. Exit code 1 if the earth is
+worker/texture.py cuts the parts a video needs out of them. Existing files are kept. Exit code 1 if the earth is
 missing; the stars are optional.
 """
 from __future__ import annotations
 
+import fcntl
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -105,9 +107,15 @@ def main() -> int:
     assets = Path(os.environ.get("ASSETS_DIR") or "/assets")
     assets.mkdir(parents=True, exist_ok=True)
     earth, stars = assets / "earth", assets / "stars_16k.jpg"
-    if not stars.exists():
-        fetch_stars(stars)
-    return 0 if (earth / "base.png").is_file() or fetch_earth(earth) else 1
+    if (earth / "base.png").is_file() and stars.exists():
+        return 0
+    with (assets / ".lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)  # website and renderer share the folder if they run on the same machine
+        for leftover in assets.glob(".download-*"):  # the container was stopped in the middle of it
+            shutil.rmtree(leftover, ignore_errors=True)
+        if not stars.exists():
+            fetch_stars(stars)
+        return 0 if (earth / "base.png").is_file() or fetch_earth(earth) else 1
 
 
 if __name__ == "__main__":

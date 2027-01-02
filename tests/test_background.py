@@ -8,8 +8,6 @@ from fastapi import Request
 from PIL import Image
 
 from app import background
-from app.config import Settings
-from app.jobs import PREVIEW_SIDE, JobManager
 from render.planes import PLANES, build_with_lights
 
 
@@ -72,21 +70,6 @@ def test_aircraft_differ_in_size():
     size = {model: plane["size"] for model, plane in zip(PLANES, json.loads(background.planes()))}
     assert size["b747-8"] == pytest.approx(1, abs=0.02) and size["a340-600"] == pytest.approx(1, abs=0.02)
     assert 0.3 < size["citation"] < 0.45 < size["global-7500"] < size["a320"] < 0.7
-
-
-def test_live_picture(tmp_path):
-    manager = JobManager(Settings(data_dir=tmp_path))
-    frames = manager.folder("a") / "frames"
-    frames.mkdir(parents=True)
-    assert manager.live_picture("a") is None
-    for number, color in ((1, "red"), (2, "blue")):
-        Image.new("RGB", (1080, 1920), color).save(frames / f"{number:04d}.png")
-    manager.frames["a"] = 2
-    picture = opened(manager.live_picture("a"))
-    assert picture.format == "JPEG" and picture.size == (540, PREVIEW_SIDE)
-    assert picture.getpixel((5, 5))[2] > 200
-    manager._clean(manager.folder("a"))
-    assert manager.live_picture("a") is None and not frames.exists()
 
 
 def test_browser_asks_for_changes(tmp_path, monkeypatch):

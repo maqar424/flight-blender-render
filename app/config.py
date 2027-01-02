@@ -1,12 +1,18 @@
-"""Settings from environment variables. Keep names and defaults in sync with .env.example."""
+"""Settings of the website from environment variables. Keep names and defaults in sync with .env.example.
+
+The renderer has its own ones in worker/config.py and uses only FORMAT, env and Assets from here.
+"""
 from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+# Of job.json and of the requests between website and renderer. Raise it with every incompatible change.
+FORMAT = 1
 
-def _env(name: str, default: str, cast=str):
+
+def env(name: str, default: str, cast=str):
     def read():
         raw = os.environ.get(name, "").strip() or default
         try:
@@ -39,41 +45,10 @@ def check_fps(fps: int) -> None:
         raise ValueError(f"Die Bildrate muss zwischen 1 und {MAX_FPS} liegen.")
 
 
-def _bool(raw: str) -> bool:
-    return raw.lower() in {"1", "true", "yes", "on"}
-
-
 @dataclass(frozen=True)
-class Settings:
-    data_dir: Path = _env("DATA_DIR", "/data", Path)
-    assets_dir: Path = _env("ASSETS_DIR", "/assets", Path)
-    blender_bin: str = _env("BLENDER_BIN", "/opt/blender/blender")
-    ffmpeg_bin: str = _env("FFMPEG_BIN", "ffmpeg")
-    max_upload_mb: int = _env("MAX_UPLOAD_MB", "20", int)
-
-    render_engine: str = _env("RENDER_ENGINE", "eevee", str.lower)
-    gpu_backend: str = _env("GPU_BACKEND", "", str.lower)
-    allow_cpu: bool = _env("ALLOW_CPU", "0", _bool)
-    width: int = _env("WIDTH", "1920", int)
-    height: int = _env("HEIGHT", "1080", int)
-    fps: int = _env("FPS", "30", int)
-    cycles_samples: int = _env("CYCLES_SAMPLES", "48", int)
-    earth_vram_mb: int = _env("EARTH_VRAM_MB", "3500", int)
-
-    duration_exp: float = _env("DURATION_EXP", "0.5", float)
-    min_s: float = _env("MIN_S", "4", float)
-    max_s: float = _env("MAX_S", "15", float)
-    start_hold_s: float = _env("START_HOLD_S", "1", float)
-    zoom_out_s: float = _env("ZOOM_OUT_S", "4", float)
-    hold_s: float = _env("HOLD_S", "0.5", float)
-    alt_exaggeration: float = _env("ALT_EXAGGERATION", "20", float)
-
-    def __post_init__(self) -> None:
-        for name, allowed in (("render_engine", ("eevee", "cycles")), ("gpu_backend", ("", "opengl", "vulkan"))):
-            if getattr(self, name) not in allowed:
-                raise ValueError(f"{name.upper()} must be one of {allowed}, got {getattr(self, name)!r}")
-        check_size(self.width, self.height)
-        check_fps(self.fps)
+class Assets:
+    """The NASA files. Website and renderer have their own copies."""
+    assets_dir: Path = env("ASSETS_DIR", "/assets", Path)
 
     @property
     def earth_path(self) -> Path:
@@ -83,3 +58,26 @@ class Settings:
     @property
     def stars_path(self) -> Path:
         return self.assets_dir / "stars_16k.jpg"
+
+
+@dataclass(frozen=True)
+class Settings(Assets):
+    data_dir: Path = env("DATA_DIR", "/data", Path)
+    max_upload_mb: int = env("MAX_UPLOAD_MB", "20", int)
+    worker_token: str = env("WORKER_TOKEN", "")
+
+    width: int = env("WIDTH", "1920", int)
+    height: int = env("HEIGHT", "1080", int)
+    fps: int = env("FPS", "30", int)
+
+    duration_exp: float = env("DURATION_EXP", "0.5", float)
+    min_s: float = env("MIN_S", "4", float)
+    max_s: float = env("MAX_S", "15", float)
+    start_hold_s: float = env("START_HOLD_S", "1", float)
+    zoom_out_s: float = env("ZOOM_OUT_S", "4", float)
+    hold_s: float = env("HOLD_S", "0.5", float)
+    alt_exaggeration: float = env("ALT_EXAGGERATION", "20", float)
+
+    def __post_init__(self) -> None:
+        check_size(self.width, self.height)
+        check_fps(self.fps)

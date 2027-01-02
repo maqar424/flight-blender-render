@@ -7,7 +7,6 @@ of the source pixels. Tiles are written uncompressed, nothing is lost to a secon
 from __future__ import annotations
 
 import json
-import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,10 +14,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from render.camera import FOV, job_views, project
-
-from .config import Settings
-from .prep import to_unit
+from render.camera import FOV, job_views, project, to_unit
 
 COLS, ROWS = 24, 12
 TILE_DEG = 15
@@ -182,8 +178,3 @@ def build(job_file: Path, source: Path, budget_mb: float) -> str:
     exact = sum(tile.level_y == 0 for tile in tiles)
     return (f"EARTH {len(tiles)} tiles, {exact} of them at source resolution, "
             f"{sum(tile.memory_mb(side) for tile in tiles):.0f} MB, headroom {headroom:.2f}")
-
-
-if __name__ == "__main__":
-    settings = Settings()
-    print(build(Path(sys.argv[1]), settings.earth_path, settings.earth_vram_mb))

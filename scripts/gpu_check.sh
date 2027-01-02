@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Im Container ausführen: docker compose run --rm render bash scripts/gpu_check.sh
+# Im Render-Container ausführen: docker compose run --rm render-gpu bash scripts/gpu_check.sh
 # Prüft nvidia-smi, EEVEE (1 Testframe, kein Software-Renderer) und das OptiX-Device für Cycles.
 set -u
 blender="${BLENDER_BIN:-/opt/blender/blender}"

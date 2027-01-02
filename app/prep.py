@@ -1,4 +1,4 @@
-"""Turn a raw track into the job description for Blender: smooth, evenly spaced points on the unit globe."""
+"""Turn a raw track into the job description for the renderer: smooth, evenly spaced points on the unit globe."""
 from __future__ import annotations
 
 from typing import Any
@@ -6,10 +6,11 @@ from typing import Any
 import numpy as np
 from scipy.signal import savgol_filter
 
+from render.camera import to_unit
 from render.planes import choose
 
 from .airports import describe
-from .config import Settings
+from .config import FORMAT, Settings
 from .parse import FlightInfo, ParseError, Track, haversine_km
 
 EARTH_RADIUS_M = 6_371_000
@@ -54,12 +55,6 @@ def same_flight(a: Track, b: Track) -> bool:
     ends_match = all(haversine_km(a.lat[i], a.lon[i], b.lat[i], b.lon[i]) < SAME_FLIGHT_KM for i in (0, -1))
     have_time = min(a.t[0], b.t[0]) > 1e8  # files without timestamps count from 0
     return ends_match and (not have_time or abs(a.t[0] - b.t[0]) < SAME_FLIGHT_S)
-
-
-def to_unit(lat_deg, lon_deg) -> np.ndarray:
-    """lon 0 is +X, lon 90 E is +Y, north pole is +Z."""
-    lat, lon = np.radians(lat_deg), np.radians(lon_deg)
-    return np.stack([np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat)], axis=-1)
 
 
 def _normalize(v: np.ndarray) -> np.ndarray:
@@ -134,6 +129,7 @@ MAX_STEEPNESS = 0.15  # highest point of the drawn route relative to its length
 def prepare(track: Track, cfg: Settings, title: str = "", preview: bool = False,
             size: tuple[int, int] | None = None, info: FlightInfo = FlightInfo(),
             fps: int | None = None, plane: tuple[str, str] | None = None) -> dict[str, Any]:
+    """Everything that matters for the video, and nothing that depends on the machine that renders it."""
     track = clean(track)
     dist = route_km(track)
     if dist < MIN_ROUTE_KM:
@@ -154,6 +150,7 @@ def prepare(track: Track, cfg: Settings, title: str = "", preview: bool = False,
         airports = airports[:1]
     width, height = output_size(*(size or (cfg.width, cfg.height)), preview)
     return {
+        "format": FORMAT,
         "title": title,
         "distance_km": round(dist, 1),
         "duration_s": round(duration, 3),
@@ -165,11 +162,6 @@ def prepare(track: Track, cfg: Settings, title: str = "", preview: bool = False,
         "width": width,
         "height": height,
         "quality": "preview" if preview else "full",
-        "engine": cfg.render_engine,
-        "allow_cpu": cfg.allow_cpu,
-        "cycles_samples": min(16, cfg.cycles_samples) if preview else cfg.cycles_samples,
-        "eevee_samples": 16 if preview else 32,
-        "stars": str(cfg.stars_path),
         "plane": {"model": model, "livery": livery},
         "airports": airports,
         "points": build_path(track, exaggeration).round(7).tolist(),

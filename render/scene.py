@@ -1,6 +1,8 @@
 """Build the globe scene and render it. Runs inside Blender:
 
 blender -b --factory-startup --python-exit-code 1 --python render/scene.py -- job.json [--still out.png [--frame N]]
+
+With --probe eevee|cycles instead of a job it only tells what it would render with.
 """
 from __future__ import annotations
 
@@ -8,6 +10,7 @@ import argparse
 import json
 import sys
 import time
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import bpy
@@ -34,20 +37,37 @@ def log(message: str) -> None:
 
 # --- GPU ---------------------------------------------------------------------------------------
 
-def eevee_renderer() -> str:
+@dataclass
+class Device:
+    engine: str  # eevee or cycles
+    kind: str    # OPENGL, VULKAN, OPTIX, CUDA or CPU
+    name: str
+
+
+def find_device(wanted: str) -> Device:
+    """Graphics card before CPU, and on both EEVEE before Cycles, which takes at least twice as long."""
+    eevee = eevee_device() if wanted == "eevee" else None
+    if eevee and eevee.kind != "CPU":
+        return eevee
+    cycles = cycles_device()
+    return eevee if eevee and cycles.kind == "CPU" else cycles
+
+
+def eevee_device() -> Device | None:
     import gpu
     try:
         gpu.init()
-        return f"{gpu.platform.backend_type_get()} / {gpu.platform.renderer_get()}"
+        name = gpu.platform.renderer_get()
     except Exception as exc:  # no graphics context at all
-        return f"none ({exc})"
+        log(f"GPU EEVEE renderer: none ({exc})")
+        return None
+    software = any(word in name.lower() for word in ("llvmpipe", "softpipe", "lavapipe", "swrast"))
+    log(f"GPU EEVEE renderer: {gpu.platform.backend_type_get()} / {name}")
+    return Device("eevee", "CPU" if software else gpu.platform.backend_type_get(), name)
 
 
-def is_software(renderer: str) -> bool:
-    return any(word in renderer.lower() for word in ("none", "llvmpipe", "softpipe", "lavapipe", "swrast"))
-
-
-def enable_cycles_gpu() -> str | None:
+def cycles_device() -> Device:
+    """Switches the graphics cards on for Cycles if there are any."""
     prefs = bpy.context.preferences.addons["cycles"].preferences
     for kind in ("OPTIX", "CUDA"):
         try:
@@ -61,34 +81,27 @@ def enable_cycles_gpu() -> str | None:
             if device.use:
                 names.append(device.name)
         if names:
-            return f"{kind} / {', '.join(names)}"
-    return None
+            log(f"GPU Cycles device: {kind} / {', '.join(names)}")
+            return Device("cycles", kind, ", ".join(names))
+    log("GPU Cycles device: none")
+    return Device("cycles", "CPU", "CPU")
 
 
 def setup_engine(scene: bpy.types.Scene, job: dict) -> None:
-    engine = job["engine"]
-    if engine == "eevee":
-        renderer = eevee_renderer()
-        log(f"GPU EEVEE renderer: {renderer}")
-        if is_software(renderer) and not job["allow_cpu"]:
-            log("WARNING EEVEE has no GPU context, falling back to Cycles")
-            engine = "cycles"
-        else:
-            ids = [e.identifier for e in bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items]
-            scene.render.engine = next((i for i in ids if i.startswith("BLENDER_EEVEE")), "BLENDER_EEVEE")
-            scene.eevee.taa_render_samples = job["eevee_samples"]
-    if engine == "cycles":
+    device = find_device(job["engine"])
+    if job["gpu"] and device.kind == "CPU":  # it was there when the renderer started, so this is not wanted
+        raise RuntimeError("Die Grafikkarte ist nicht mehr erreichbar. Bitte den Render-Container neu starten.")
+    if device.engine == "eevee":
+        ids = [e.identifier for e in bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items]
+        scene.render.engine = next((i for i in ids if i.startswith("BLENDER_EEVEE")), "BLENDER_EEVEE")
+        scene.eevee.taa_render_samples = job["eevee_samples"]
+    else:
         scene.render.engine = "CYCLES"
-        device = enable_cycles_gpu()
-        log(f"GPU Cycles device: {device or 'none, using CPU'}")
-        if device is None and not job["allow_cpu"]:
-            raise RuntimeError("Keine nutzbare GPU gefunden (weder EEVEE noch Cycles). "
-                               "NVIDIA-Treiber und Container Toolkit prüfen.")
         cycles = scene.cycles
-        cycles.device = "GPU" if device else "CPU"
+        cycles.device = "CPU" if device.kind == "CPU" else "GPU"
         cycles.samples = job["cycles_samples"]
         cycles.use_denoising = True
-        cycles.denoiser = "OPTIX" if device and device.startswith("OPTIX") else "OPENIMAGEDENOISE"
+        cycles.denoiser = "OPTIX" if device.kind == "OPTIX" else "OPENIMAGEDENOISE"
         cycles.max_bounces = 2
         cycles.transparent_max_bounces = 8
         scene.render.use_persistent_data = True
@@ -199,7 +212,7 @@ def earth_material(name: str, file: str) -> bpy.types.Material:
 
 
 def add_earth(earth: dict) -> None:
-    """Sphere with one material per texture tile (see app/texture.py) and a coarse one for all unseen parts.
+    """Sphere with one material per texture tile (see worker/texture.py) and a coarse one for all unseen parts.
 
     lon 0 is +X, lon 90 E is +Y, the north pole is +Z.
     """
@@ -566,10 +579,14 @@ def setup_output(scene: bpy.types.Scene, job: dict) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("job", type=Path)
+    parser.add_argument("job", type=Path, nargs="?")
+    parser.add_argument("--probe", choices=("eevee", "cycles"), help="only print the device for this engine")
     parser.add_argument("--still", type=Path, help="render a single frame to this PNG")
     parser.add_argument("--frame", type=int, help="frame for --still, default: last")
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:])
+    if args.probe:
+        log(f"DEVICE {json.dumps(asdict(find_device(args.probe)))}")
+        return
     job = json.loads(args.job.read_text())
     points, progress = np.array(job["points"]), np.array(job["progress"])
 

@@ -7,8 +7,10 @@ import pytest
 from app.airports import describe
 from app.config import Settings, check_fps, check_size
 from app.parse import ParseError, Track, parse_file, parse_kml, parse_kml_info
-from app.prep import build_path, clean, ease, prepare, same_flight, to_unit
+from app.prep import build_path, clean, ease, prepare, same_flight
 from kml import fr24_kml
+from render.camera import to_unit
+from worker.config import Settings as WorkerSettings
 
 SAMPLES = Path(__file__).parent.parent / "samples"
 
@@ -124,11 +126,11 @@ def test_invalid_fps(fps):
 
 def test_env_example_in_sync(monkeypatch):
     text = (SAMPLES.parent / ".env.example").read_text()
-    default = Settings()
+    default = Settings(), WorkerSettings()
     for line in text.splitlines():
         if "=" in line and not line.startswith("#"):
             monkeypatch.setenv(*line.split("=", 1))
-    assert Settings() == default
+    assert (Settings(), WorkerSettings()) == default
 
 
 def test_same_flight():
