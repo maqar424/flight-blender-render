@@ -22,11 +22,9 @@ EARTH_SIZE = (4096, 2048)
 SKY_ROWS = (0.31, 0.49)  # part of the star map from top to bottom, all the way around
 SKY_TILES = 8  # graphics cards do not take the whole strip in one piece
 STAR_GAMMA, STAR_GAIN = 1.5, 25.0  # as in render/scene.py
-FLEET = (("b747-8", "lufthansa-retro"), ("a340-600", "virgin-atlantic"), ("a320", "condor"),
-         ("global-7500", "midnight-gold"), ("citation", "white-red"))
 AIRBUS = {"a320", "a340-600"}
 SIZE_EXP = 0.65  # 1 = true proportions, but then the Citation is hard to recognize; 0 = all the same
-DETAIL = 0.2  # they are only about 60 pixels long
+DETAIL = 0.12  # they are only about 30 pixels long
 
 
 _lock = Lock()
@@ -74,12 +72,12 @@ def sky(path: Path, tile: int) -> bytes:
 
 @lru_cache(maxsize=1)
 def planes() -> bytes:
-    """JSON with one entry per aircraft.
+    """JSON with one entry per model, which flies once in each of its liveries.
 
-    Little-endian buffers for WebGL: int16 positions, uint8 sRGB colours, uint16 triangles.
+    Little-endian buffers for WebGL: int16 positions, uint16 triangles and for each livery uint8 sRGB colours.
 
-    Also the size relative to the largest one, the places of the lights and how often the strobes flash in a row,
-    which is twice at Airbus.
+    Also the size relative to the largest one, the places of the lights and of the exhausts on the right, and how often
+    the strobes flash in a row, which is twice at Airbus.
     """
     metres = {model: max(plane.length, 2 * max(section[0] for part in plane.surfaces for section in part.sections))
               for model, plane in PLANES.items()}
@@ -89,10 +87,13 @@ def planes() -> bytes:
         return b64encode(values.astype(kind).tobytes()).decode()
 
     fleet = []
-    for model, livery in FLEET:
-        vertices, quads, colors, lights = build_with_lights(model, livery, DETAIL)
-        fleet.append({"positions": pack(vertices * 32767 / 1.1, "<i2"), "colors": pack(_encode(colors), "u1"),
+    for model, plane in PLANES.items():
+        painted = [build_with_lights(model, livery, DETAIL) for livery in plane.liveries]
+        vertices, quads, _, lights, exhausts = painted[0]  # the liveries differ only in the colours
+        fleet.append({"positions": pack(vertices * 32767 / 1.1, "<i2"),
+                      "colors": [pack(_encode(colors), "u1") for _, _, colors, *_ in painted],
                       "triangles": pack(quads[:, [0, 1, 2, 0, 2, 3]], "<u2"),
                       "size": round((metres[model] / largest) ** SIZE_EXP, 3), "lights": lights.round(4).tolist(),
+                      "exhausts": exhausts.round(4).tolist(),
                       "flashes": 2 if model in AIRBUS else 1})
     return json.dumps(fleet).encode()

@@ -186,7 +186,7 @@ def build(model: str, livery: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 
 def build_with_lights(model: str, livery: str, detail: float = 1) -> tuple[np.ndarray, ...]:
-    """As build(), and the places of the lights. detail < 1 gives a coarser mesh."""
+    """As build(), and the places of the lights and of the exhausts on the right. detail < 1 gives a coarser mesh."""
     plane = PLANES[model]
     colors = plane.liveries[livery]
     out = Builder()
@@ -200,7 +200,8 @@ def build_with_lights(model: str, livery: str, detail: float = 1) -> tuple[np.nd
     middle = [0, (low[1] + high[1]) / 2, 0]
     scale = np.array([1, -1, 1]) * 2 / max((high - low)[:2])
     return ((points - middle) * scale, np.concatenate(out.faces), np.concatenate(out.colors),
-            (lights(plane, out.vertices[0]) - middle) * scale)
+            (lights(plane, out.vertices[0]) - middle) * scale,
+            (np.array([(engine.x, engine.s + engine.length, engine.z) for engine in plane.engines]) - middle) * scale)
 
 
 def choose(model: str = "", livery: str = "") -> tuple[str, str]:
