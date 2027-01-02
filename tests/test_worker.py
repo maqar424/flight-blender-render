@@ -26,6 +26,7 @@ from worker.website import Refused, Unreachable, Website
 
 CSV = (Path(__file__).parent.parent / "samples" / "cgn-pmi.csv").read_bytes()
 GPU = Device("RTX", True, 8192)
+TOKEN = "größer als 5 €"
 
 # Renders three pictures. The title of the job says what happens then.
 BLENDER = """
@@ -87,7 +88,7 @@ def until(condition, seconds: float = 20):
 @pytest.fixture
 def site(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
-    monkeypatch.setenv("WORKER_TOKEN", "secret")
+    monkeypatch.setenv("WORKER_TOKEN", TOKEN)
     site = Site()
     site.start()
     yield site
@@ -116,7 +117,7 @@ def website(site, cfg) -> Website:
 
 
 def connect(site: Site, cfg: Settings, **changes) -> Website:
-    return Website(Settings(**{"server_url": f"http://127.0.0.1:{site.port}", "name": "gpu", "token": "secret", **changes}), GPU)
+    return Website(Settings(**{"server_url": f"http://127.0.0.1:{site.port}", "name": "gpu", "token": TOKEN, **changes}), GPU)
 
 
 def start(cfg: Settings, website: Website) -> threading.Thread:
@@ -174,7 +175,7 @@ def test_incomplete_videos_leave_nothing_behind(site, website, tmp_path, monkeyp
     folder = site.main.manager.folder(job)
     with socket.create_connection(("127.0.0.1", site.port)) as connection:
         connection.sendall(f"PUT /worker/jobs/{job}/video.mp4 HTTP/1.1\r\nHost: x\r\nX-Worker: {website.me['id']}\r\n"
-                           "Authorization: Bearer secret\r\nContent-Length: 1000\r\n\r\nbeginning".encode())
+                           f"Authorization: Bearer {TOKEN}\r\nContent-Length: 1000\r\n\r\nbeginning".encode())
         until(lambda: list(folder.glob("*.part")))
     until(lambda: not list(folder.glob("*.part")))
     monkeypatch.setattr(site.main.workers, "MAX_VIDEO", 1000)

@@ -37,7 +37,7 @@ class Failure(BaseModel):
 
 def router(manager: JobManager, token: str) -> APIRouter:
     def check_token(authorization: Annotated[str, Header()] = "") -> None:
-        if token and not secrets.compare_digest(authorization.encode(), f"Bearer {token}".encode()):
+        if token and not secrets.compare_digest(authorization.encode("latin-1"), f"Bearer {token}".encode()):
             raise HTTPException(401, "WORKER_TOKEN ist auf Website und Renderer verschieden.")
 
     api = APIRouter(prefix="/worker", dependencies=[Depends(check_token)])
