@@ -52,6 +52,11 @@
   button { font: inherit; font-weight: 600; padding: .6rem 1.4rem; border: 0; border-radius: 6px;
            background: #ffa62b; color: #1a1200; cursor: pointer; }
   button:disabled { opacity: .5; cursor: default; }
+  #workers { list-style: none; margin: 1rem 0 0; padding: 0; color: var(--soft, #97a3be); font-size: .85rem; }
+  #workers li { display: flex; gap: .5rem; }
+  #workers li::before { content: "●"; color: #6b7896; }
+  #workers .ready::before { color: #5fd38a; }
+  #workers .busy::before { color: #ffa62b; }
   progress { width: 100%; }
   video, #frame { display: block; max-width: 100%; max-height: 80vh; margin: 0 auto; border-radius: 6px; }
   h2 { margin: 0; font-size: 1.2rem; }
@@ -112,12 +117,16 @@
     </select></label>
   <label>Qualität
     <select name="quality"><option value="full">Full</option><option value="preview">Preview (max. 1280 px, 30 fps)</option></select></label>
+  <label id="worker-label" hidden>Renderer
+    <select name="worker" id="worker"><option value="">Automatisch</option></select></label>
   <button>Rendern</button>
+  <ul id="workers"></ul>
 </form>
 <section id="status" hidden>
   <h2 id="title" hidden></h2>
   <p id="message" role="status"></p>
   <progress id="bar" max="1" value="0"></progress>
+  <p><small id="note"></small></p>
   <img id="frame" alt="Zuletzt gerendertes Bild" hidden>
   <details id="details" hidden><summary>Log</summary><pre id="log"></pre></details>
   <div id="result" hidden>
@@ -179,9 +188,36 @@ async function loadDefaults() {
   applySize();
 }
 
+let choices = "";
+
+// The connected renderers below the button, and above it a choice if there is more than one.
+async function showWorkers() {
+  try {
+    const workers = document.hidden ? null : await (await fetch("/workers")).json();
+    if (workers) {
+      const list = workers.map(({name, device, problem, busy}) => Object.assign(document.createElement("li"), {
+        className: problem ? "" : busy ? "busy" : "ready",
+        textContent: `${name} (${device}): ${problem || (busy ? "rendert gerade" : "bereit")}`}));
+      $("workers").replaceChildren(...list);
+      if (!list.length) $("workers").innerHTML = "<li>Kein Renderer verbunden. Aufträge warten, bis sich einer meldet.</li>";
+      showChoices(new Map(workers.map(({name, device}) => [name, `${name} (${device})`])));
+    }
+  } catch { /* the next try may work */ }
+  setTimeout(showWorkers, 5000);
+}
+
+function showChoices(names) {
+  if (choices === (choices = [...names.values()].join("\n"))) return;  // would close the open list
+  const select = $("worker"), chosen = names.size > 1 && names.has(select.value) ? select.value : "";
+  select.replaceChildren(new Option("Automatisch", ""), ...[...names].map(([name, label]) => new Option(label, name)));
+  select.value = chosen;
+  $("worker-label").hidden = names.size < 2;
+}
+
 $("size").addEventListener("change", applySize);
 $("planes").addEventListener("change", showLiveries);
 loadDefaults();
+showWorkers();
 
 function show(text, error = false) {
   $("status").hidden = false;
@@ -218,6 +254,8 @@ async function poll(id) {
   }
   show(job.message, job.state === "error");
   $("bar").value = job.progress;
+  $("note").textContent = job.state === "queued" ? "Die Seite kann geschlossen werden, unter dieser Adresse geht es später weiter."
+    : job.worker && `Renderer: ${job.worker}`;
   $("title").textContent = job.title;
   $("title").hidden = !job.title;
   if (job.state === "done") {
@@ -250,11 +288,12 @@ $("form").addEventListener("submit", async event => {
   button.disabled = true;
   $("result").hidden = $("details").hidden = true;
   $("title").hidden = true;
+  $("note").textContent = "";
   $("bar").value = 0;
   show("Wird hochgeladen …");
   try {
     const response = await fetch("/jobs", {method: "POST", body});
-    const data = await response.json();
+    const data = await response.json().catch(() => ({detail: `Der Server meldet den Fehler ${response.status}.`}));
     if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Ungültige Eingabe.");
     location.hash = data.id;  // a reload keeps watching the job
     watch(data.id);
