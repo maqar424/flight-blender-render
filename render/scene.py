@@ -232,9 +232,11 @@ def add_earth(earth: dict) -> None:
     add_object("Earth", mesh)
 
 
-def add_atmosphere(dist: float) -> None:
-    # Lower if the camera is close, so that the flags do not get lost in the haze.
-    shell = add_sphere("Atmosphere", 1 + min(0.015, 0.015 * dist), 256, 128)
+def add_atmosphere(views: list) -> None:
+    shell = add_sphere("Atmosphere", 1, 256, 128)
+    for frame, view in enumerate(views):  # lower if the camera is close, so that the flags do not get lost in the haze
+        shell.scale = (1 + 0.015 * min(1, view.dist),) * 3
+        shell.keyframe_insert("scale", frame=frame + 1)
     shell.visible_shadow = False
     material, nodes, links, output = new_material("Atmosphere")
     material.surface_render_method = "BLENDED"
@@ -500,7 +502,8 @@ def animate(job: dict, points: np.ndarray, progress: np.ndarray, views: list, ro
     last, previous = len(points) - 1, None
     axis = np.arange(len(points))
     positions = np.stack([np.interp(np.array(progress) * last, axis, points[:, k]) for k in range(3)], axis=1)
-    add_pins(job, points, positions, views)
+    departure, arrival = job["intro_frames"], frames - 1 - job["outro_frames"]
+    add_pins(job, points, positions[:arrival + 1], views[:arrival + 1])
     heading = unit(np.cross([0.0, 0.0, 1.0], points[0]) + 1e-9)  # only used if the route starts vertically
     for frame, (p, position) in enumerate(zip(progress, positions)):
         i = int(round(p * last))
@@ -515,9 +518,9 @@ def animate(job: dict, points: np.ndarray, progress: np.ndarray, views: list, ro
         forward = heading * np.cos(pitch) + normal * np.sin(pitch)
         right = unit(np.cross(forward, normal))
         up = np.cross(right, forward)
-        # Sizes follow the camera distance so that plane and line stay readable at any zoom.
+        # Sizes follow the camera distance so that plane and line stay readable at any zoom. A standing plane keeps its size.
         dist = float(np.linalg.norm(views[frame].position - position))
-        size = 0.022 * dist
+        size = 0.022 * float(np.linalg.norm(views[min(max(frame, departure), arrival)].position - position))
         # A bit in front of the route and the ground, which would cut into the plane otherwise.
         plane.location = position + 2.5 * size * unit(views[frame].position - position)
         quat = rotation(right, forward, up)
@@ -532,8 +535,8 @@ def animate(job: dict, points: np.ndarray, progress: np.ndarray, views: list, ro
         route.keyframe_insert("bevel_factor_end", frame=frame + 1)
         route.keyframe_insert("bevel_depth", frame=frame + 1)
 
-    # Sun behind and beside the final camera position: the route is lit, the globe keeps some shading.
-    final = views[-1]
+    # Sun behind and beside the camera position at the arrival: the route is lit, the globe keeps some shading.
+    final = views[arrival]
     direction = unit(unit(final.position) + 0.35 * final.up - 0.35 * final.right)
     if job["airports"]:  # on short routes further to the side, which makes the shadows of the pins visible
         extent = np.linalg.norm(points[-1] - points[0]) / 2
@@ -577,7 +580,7 @@ def main() -> None:
     add_sky(scene, job["stars"])
     add_earth(job["earth"])
     views = job_views(job)
-    add_atmosphere(views[-1].dist)
+    add_atmosphere(views)
     animate(job, points, progress, views, add_route(points), add_plane(**job["plane"]))
 
     if args.still:

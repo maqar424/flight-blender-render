@@ -144,7 +144,8 @@ def prepare(track: Track, cfg: Settings, title: str = "", preview: bool = False,
     fps = fps or cfg.fps
     if preview:
         fps = min(fps, PREVIEW_FPS)
-    frames = max(2, round(duration * fps))
+    flight_frames = max(2, round(duration * fps))
+    intro, outro = round(cfg.start_hold_s * fps), round(cfg.zoom_out_s * fps)
     model, livery = plane or choose()
     airports = [describe(info.origin, info.origin_city), describe(info.destination, info.destination_city)]
     if not info.origin:
@@ -156,10 +157,11 @@ def prepare(track: Track, cfg: Settings, title: str = "", preview: bool = False,
         "title": title,
         "distance_km": round(dist, 1),
         "duration_s": round(duration, 3),
-        "start_hold_s": cfg.start_hold_s,
         "hold_s": cfg.hold_s,
         "fps": fps,
-        "frames": frames,
+        "frames": intro + flight_frames + outro,
+        "intro_frames": intro,  # the plane stands still, only the camera moves
+        "outro_frames": outro,
         "width": width,
         "height": height,
         "quality": "preview" if preview else "full",
@@ -171,5 +173,5 @@ def prepare(track: Track, cfg: Settings, title: str = "", preview: bool = False,
         "plane": {"model": model, "livery": livery},
         "airports": airports,
         "points": build_path(track, exaggeration).round(7).tolist(),
-        "progress": ease(frames).round(6).tolist(),
+        "progress": np.pad(ease(flight_frames), (intro, outro), constant_values=(0, 1)).round(6).tolist(),
     }

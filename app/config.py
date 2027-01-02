@@ -64,7 +64,8 @@ class Settings:
     min_s: float = _env("MIN_S", "4", float)
     max_s: float = _env("MAX_S", "15", float)
     start_hold_s: float = _env("START_HOLD_S", "1", float)
-    hold_s: float = _env("HOLD_S", "1", float)
+    zoom_out_s: float = _env("ZOOM_OUT_S", "4", float)
+    hold_s: float = _env("HOLD_S", "0.5", float)
     alt_exaggeration: float = _env("ALT_EXAGGERATION", "20", float)
 
     def __post_init__(self) -> None:

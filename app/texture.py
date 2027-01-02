@@ -25,6 +25,7 @@ TILE_DEG = 15
 GUTTER = 16        # pixels shared with the neighbours, so that filtering shows no seams
 MAX_LEVEL = 4      # coarsest tile: 1/16 of the source resolution
 HEADROOM = 2.0     # texture pixels per video pixel; more is not visible
+ZOOM_OUT_DETAIL = 0.75  # the zoom to the whole globe needs less, otherwise it takes memory away from the flight
 SCREEN_MARGIN = 1.06
 MEMORY_PER_PIXEL = 4 * 4 / 3  # RGBA plus mipmaps
 Box = tuple[int, int, int, int]  # left, top, right, bottom in source pixels
@@ -66,6 +67,8 @@ def visible_detail(job: dict) -> np.ndarray:
         seen = ((ground @ view.position > 0.99) & (depth > 0)
                 & (np.nan_to_num(np.abs(project(view, ground, aspect)), nan=9).max(axis=1) < SCREEN_MARGIN))
         scale = focal * np.linalg.norm(offset[seen], axis=1) / depth[seen] ** 2
+        if i >= len(views) - job["outro_frames"]:
+            scale = scale * ZOOM_OUT_DETAIL
         detail[seen] = np.maximum(detail[seen], scale)
     detail = detail.reshape(lat.shape)
     detail = np.concatenate([detail, detail[:, :1]], axis=1)

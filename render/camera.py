@@ -20,6 +20,9 @@ TILTS = np.radians(np.arange(50, 5, -5))  # of the camera at the end of a route 
 CITY_SIZE = 0.038
 PIN_EDGE = 0.97  # part of the image the pins may fill
 ROUTE_EDGE = 0.8
+APPROACH_ZOOM, APPROACH_TURN = 1.7, np.radians(25)  # where the camera comes from before the departure
+GLOBE_EDGE = 0.88  # part of the shorter image side the globe fills at the end
+GLOBE_ANGLE = np.radians(18)  # the camera is south of the centre of the route by this angle then
 
 
 @dataclass
@@ -169,8 +172,8 @@ def place_pins(views: list[View], points: np.ndarray, positions: np.ndarray, asp
                widths: tuple[float, ...]) -> list[Pin]:
     """Choose the direction of the pins, which then stay as they are for the whole video.
 
-    The plates should be readable in the first and in the last picture, if possible also in between, and cover neither each other nor the route nor
-    the plane. positions: of the plane in all frames.
+    The plates should be readable in the first and in the last picture, if possible also in between, and cover neither
+    each other nor the route nor the plane. views, positions: of camera and plane in all frames until the arrival.
     """
     first, final = views[0], views[-1]
     route = project(final, points, aspect)[visible(final, points)]
@@ -215,13 +218,45 @@ def place_pins(views: list[View], points: np.ndarray, positions: np.ndarray, asp
 
 def job_views(job: dict) -> list[View]:
     return camera_path(np.array(job["points"]), np.array(job["progress"]), job["width"] / job["height"],
-                       tuple(pin_width(airport["city"]) for airport in job["airports"]))
+                       tuple(pin_width(airport["city"]) for airport in job["airports"]),
+                       job["intro_frames"], job["outro_frames"])
 
 
-def camera_path(points: np.ndarray, progress: np.ndarray, aspect: float, pins: tuple[float, ...] = ()) -> list[View]:
-    """One view per frame: starts close above the departure, ends with the whole route in the frame.
+def rotate(v: np.ndarray, axis: np.ndarray, angle: float) -> np.ndarray:
+    return v * np.cos(angle) + np.cross(axis, v) * np.sin(angle) + axis * (axis @ v) * (1 - np.cos(angle))
+
+
+def zoom_out(arrival: View, centre: np.ndarray, aspect: float, frames: int) -> list[View]:
+    """From the last view of the flight to the whole globe, with the centre of the route in the upper half.
+
+    The camera stays in the plane through the centre of the earth, the centre of the route and the arrival view.
+    """
+    right = arrival.right
+    south = np.cross(centre, right)
+    south *= -np.sign(south @ arrival.up) or 1
+    radius = np.linalg.norm(arrival.position)
+    final_radius = max(1 / np.sin(np.arctan(GLOBE_EDGE * min(half_extent(aspect)))), 1.25 * radius)
+    angle = np.arctan2(arrival.position @ south, arrival.position @ centre)
+    views = []
+    for frame in range(1, frames + 1):
+        s = smoothstep(frame / frames)  # its speed is a parabola
+        height = (radius - 1) * ((final_radius - 1) / (radius - 1)) ** s
+        a = angle + (GLOBE_ANGLE - angle) * s
+        position = (1 + height) * (np.cos(a) * centre + np.sin(a) * south)
+        to_centre, down = unit(centre - position), unit(-position)
+        # Turn from the route to the centre of the earth.
+        turn = s ** 2 * np.arctan2(np.cross(to_centre, down) @ right, to_centre @ down)
+        forward = rotate(to_centre, right, turn)
+        views.append(View(position, right, np.cross(right, forward), forward, float(np.linalg.norm(centre - position))))
+    return views
+
+
+def camera_path(points: np.ndarray, progress: np.ndarray, aspect: float, pins: tuple[float, ...] = (),
+                intro: int = 0, outro: int = 0) -> list[View]:
+    """One view per frame: starts close above the departure, shows the whole route at the arrival, then the whole globe.
 
     pins: widths of the pins at departure and destination, which have to fit in as well.
+    intro, outro: number of frames before the departure and after the arrival.
     """
     units = points / np.linalg.norm(points, axis=1, keepdims=True)
     mean = units.mean(axis=0)
@@ -240,13 +275,19 @@ def camera_path(points: np.ndarray, progress: np.ndarray, aspect: float, pins: t
 
     views = []
     index = progress * (len(points) - 1)
-    for frame, i in enumerate(index):
-        u = frame / max(len(progress) - 1, 1)
+    flight = len(progress) - intro - outro
+    approach = intro + min(intro, flight // 2)  # goes on during the departure, so that the picture never stands still
+    # From the side on which the camera turns less around the flag at the departure.
+    side = APPROACH_TURN if np.cross(up, units[0]) @ units[-1] >= 0 else -APPROACH_TURN
+    for frame, i in enumerate(index[:intro + flight]):
+        u = max(frame - intro, 0) / max(flight - 1, 1)
         plane = np.array([np.interp(i, np.arange(len(points)), points[:, k]) for k in range(3)])
         w = smoothstep((u - 0.2) / 0.8)
         target = unit((1 - w) * unit(plane) + w * centre)
         tilt = tilt_start + (tilt_end - tilt_start) * smoothstep(u)
         dist = start * (final / start) ** smoothstep(u)
         dist = max(dist, fit_distance(plane[None], target, tilt, up, aspect, 0.75) or dist)
-        views.append(look_at_surface(target, dist, tilt, up))
-    return views
+        ahead = max(1 - frame / approach, 0) ** 2 if approach else 0  # comes closer in an arc, slower and slower
+        views.append(look_at_surface(target, dist * APPROACH_ZOOM ** ahead, tilt * (1 - 0.2 * ahead),
+                                     rotate(up, target, side * ahead)))
+    return views + zoom_out(views[-1], centre, aspect, outro)
