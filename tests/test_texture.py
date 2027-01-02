@@ -6,9 +6,9 @@ from PIL import Image
 
 from app.config import Settings
 from app.parse import Track
-from app.prep import prepare, to_unit
-from app.texture import COLS, GUTTER, HEADROOM, ROWS, TILE_DEG, Mosaic, Tile, build, cut, plan_tiles, visible_detail
-from render.camera import job_views, project
+from app.prep import prepare
+from render.camera import job_views, project, to_unit
+from worker.texture import COLS, GUTTER, HEADROOM, ROWS, TILE_DEG, Mosaic, Tile, build, cut, plan_tiles, visible_detail
 
 SIDE = 96  # per file; a tile is 16 pixels wide
 FULL = 3600  # pixels per tile in the real NASA files

@@ -16,8 +16,6 @@ from PIL import Image
 
 from render.planes import PLANES, build_with_lights
 
-from . import texture  # noqa: F401  raises the pixel limit of Pillow for the NASA files
-
 EARTH_SIZE = (4096, 2048)
 SKY_ROWS = (0.31, 0.49)  # part of the star map from top to bottom, all the way around
 SKY_TILES = 8  # graphics cards do not take the whole strip in one piece
@@ -25,7 +23,7 @@ STAR_GAMMA, STAR_GAIN = 1.5, 25.0  # as in render/scene.py
 AIRBUS = {"a320", "a340-600"}
 SIZE_EXP = 0.65  # 1 = true proportions, but then the Citation is hard to recognize; 0 = all the same
 DETAIL = 0.12  # they are only about 30 pixels long
-
+Image.MAX_IMAGE_PIXELS = 16384 * 8192  # of the star map
 
 _lock = Lock()
 
