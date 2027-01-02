@@ -45,29 +45,25 @@ class Device:
 
 
 def find_device(wanted: str) -> Device:
-    """EEVEE on the graphics card, otherwise Cycles on the graphics card, otherwise Cycles on the CPU."""
-    if wanted == "eevee":
-        device = eevee_device()
-        log(f"GPU EEVEE renderer: {device.kind} / {device.name}")
-        if not is_software(device.name):
-            return device
-        log("WARNING EEVEE has no GPU context, falling back to Cycles")
-    device = cycles_device()
-    log(f"GPU Cycles device: {device.kind} / {device.name}")
-    return device
+    """Graphics card before CPU, and on both EEVEE before Cycles, which takes at least twice as long."""
+    eevee = eevee_device() if wanted == "eevee" else None
+    if eevee and eevee.kind != "CPU":
+        return eevee
+    cycles = cycles_device()
+    return eevee if eevee and cycles.kind == "CPU" else cycles
 
 
-def eevee_device() -> Device:
+def eevee_device() -> Device | None:
     import gpu
     try:
         gpu.init()
-        return Device("eevee", gpu.platform.backend_type_get(), gpu.platform.renderer_get())
+        name = gpu.platform.renderer_get()
     except Exception as exc:  # no graphics context at all
-        return Device("eevee", "NONE", f"none ({exc})")
-
-
-def is_software(renderer: str) -> bool:
-    return any(word in renderer.lower() for word in ("none", "llvmpipe", "softpipe", "lavapipe", "swrast"))
+        log(f"GPU EEVEE renderer: none ({exc})")
+        return None
+    software = any(word in name.lower() for word in ("llvmpipe", "softpipe", "lavapipe", "swrast"))
+    log(f"GPU EEVEE renderer: {gpu.platform.backend_type_get()} / {name}")
+    return Device("eevee", "CPU" if software else gpu.platform.backend_type_get(), name)
 
 
 def cycles_device() -> Device:
@@ -85,7 +81,9 @@ def cycles_device() -> Device:
             if device.use:
                 names.append(device.name)
         if names:
+            log(f"GPU Cycles device: {kind} / {', '.join(names)}")
             return Device("cycles", kind, ", ".join(names))
+    log("GPU Cycles device: none")
     return Device("cycles", "CPU", "CPU")
 
 

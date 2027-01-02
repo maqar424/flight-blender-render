@@ -244,7 +244,7 @@ def test_bad_files_are_refused_at_once(site):
 @pytest.mark.parametrize("found,name,gpu", [
     ({"engine": "eevee", "kind": "OPENGL", "name": "RTX 2070/PCIe/SSE2"}, "RTX 2070", True),
     ({"engine": "cycles", "kind": "OPTIX", "name": "RTX 2070"}, "RTX 2070, Cycles", True),
-    ({"engine": "cycles", "kind": "CPU", "name": "CPU"}, f"CPU, {len(os.sched_getaffinity(0))} Kerne", False),
+    ({"engine": "eevee", "kind": "CPU", "name": "llvmpipe"}, f"CPU, {len(os.sched_getaffinity(0))} Kerne", False),
 ])
 def test_hardware(cfg, monkeypatch, found, name, gpu):
     monkeypatch.setenv("FAKE_DEVICE", json.dumps(found))
