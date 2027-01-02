@@ -1,4 +1,4 @@
-// Animated page background: the turning earth with a few aircraft, drawn with plain WebGL 2.
+// Animated page background: the turning earth with aircraft and their contrails, drawn with plain WebGL 2.
 // View space: x to the right, y up, z towards the viewer; the earth has radius 1 and sits in the origin.
 
 const DISTANCE = 5;              // of the camera from the centre of the earth
@@ -8,19 +8,23 @@ const TAN = Math.tan(Math.asin(ATMOSPHERE / DISTANCE)) / EARTH_HEIGHT;  // half 
 const TILT = 0.38, ROLL = -0.2;  // north pole towards the viewer and to the side
 const START_LON = 0.3;           // Europe and Africa
 const EARTH_TURN = 2 * Math.PI / 240;  // per second
-const PLANE_SIZE = 0.085;        // half the length of the largest aircraft, in earth radii
+const PLANE_SIZE = 0.0425;       // half the length of the largest aircraft, in earth radii
 const SKY_TILES = 8;             // of the ring of stars, as in app/background.py
 const SKY_START = 0.66;          // part of the ring that is in the middle first: the Milky Way is on the right
 const SKY_TURN = 1 / (90 * 60);  // rounds per second
 const SKY_LIGHT = 0.65;          // brightness, 1 = as in the videos
 const SKY_FADE = 1.5;            // seconds, when the stars are loaded
-// One per aircraft in app/background.py: inclination of the orbit, height, seconds per orbit. The rest is random.
-const ORBITS = [[0.35, 1.10, 150], [-0.6, 1.07, 130], [1.1, 1.08, 120], [-0.15, 1.13, 110], [0.8, 1.06, 140]];
+// The aircraft fly in all directions relative to the ground and are carried along by the turning earth.
+const HEIGHTS = [1.03, 1.065];   // distance from the centre of the earth, a different one for each aircraft
+const PERIODS = [220, 300];      // seconds for once around the earth
+const TRAIL_LIFE = 24;           // seconds until a contrail is gone
+const TRAIL_WIDTH = [0.0025, 0.008];  // half of it, behind the aircraft and at the end, in earth radii
+const TRAIL_STRENGTH = 0.55, TRAIL_STEPS = 48;
 
 // Lights as on real aircraft: red (left), green (right) and white (tail) shine all the time, white strobes
 // at the wing tips and red beacons above and below the fuselage flash 40 to 100 times per minute.
 const RED = [1, 0.08, 0.05], GREEN = [0.05, 1, 0.25], WHITE = [1, 1, 1];
-const LIGHT_SIZE = 0.012, STROBE_SIZE = 0.022;  // including the glow, relative to the height of the window
+const LIGHT_SIZE = 0.007, STROBE_SIZE = 0.013;  // including the glow, relative to the height of the window
 const STROBE_EVERY = 1.3, BEACON_EVERY = 1.1, FLASH = 0.09, FLASH_GAP = 0.22;  // seconds
 
 const COMMON = `#version 300 es
@@ -113,6 +117,39 @@ void main() {
   color = vec4(encode(albedo * (0.25 + 0.85 * max(dot(normal, SUN), 0.0))), 1);
 }`;
 
+// A ribbon that faces the viewer. It follows from the place of the aircraft, because that flies along a great circle.
+const TRAIL_VERTEX = `#version 300 es
+uniform mat4 place;
+uniform vec2 halfView;
+uniform float speed, pixel;  // radians per second; height of a pixel at distance 1
+out vec3 world, up;
+out float age, across;
+void main() {
+  age = float(gl_VertexID >> 1) / ${TRAIL_STEPS.toFixed(1)};
+  across = float(gl_VertexID & 1) * 2.0 - 1.0;
+  float radius = length(place[3].xyz);
+  float angle = 0.8 * length(place[1].xyz) / radius + speed * ${TRAIL_LIFE.toFixed(1)} * age;  // starts at the tail
+  vec3 top = place[3].xyz / radius, nose = normalize(place[1].xyz);
+  up = top * cos(angle) - nose * sin(angle);
+  vec3 along = nose * cos(angle) + top * sin(angle), camera = vec3(0, 0, ${DISTANCE.toFixed(1)}) - up * radius;
+  float width = max(mix(${TRAIL_WIDTH.map(width => width.toFixed(4)).join(", ")}, age), pixel * length(camera));
+  world = up * radius + normalize(cross(along, camera)) * across * width;
+  float depth = ${DISTANCE.toFixed(1)} - world.z;
+  gl_Position = vec4(world.xy / halfView, (depth - 5.0) / 2.0 * depth, depth);
+}`;
+
+const TRAIL_FRAGMENT = COMMON + `
+in vec3 world, up;
+in float age, across;
+out vec4 color;
+void main() {
+  vec3 ray = normalize(world - vec3(0, 0, ${DISTANCE.toFixed(1)}));
+  float closest = -ray.z * ${DISTANCE.toFixed(1)};
+  if (world.z < 0.2 && ${(DISTANCE ** 2).toFixed(1)} - closest * closest < 1.0) discard;  // behind the earth
+  float strength = ${TRAIL_STRENGTH} * smoothstep(0.0, 0.03, age) * pow(1.0 - age, 1.5) * (1.0 - across * across);
+  color = vec4(encode(vec3(0.15 + 0.85 * max(dot(normalize(up), SUN), 0.0))), 1) * strength;
+}`;
+
 const LIGHT_VERTEX = `#version 300 es
 uniform mat4 place;
 uniform vec2 halfView;
@@ -160,19 +197,30 @@ function program(gl, vertex, fragment) {
 
 const bytes = text => Uint8Array.from(atob(text), c => c.charCodeAt(0));
 
-function mesh(gl, plane) {
-  const array = gl.createVertexArray();
-  gl.bindVertexArray(array);
-  [[plane.positions, gl.SHORT], [plane.colors, gl.UNSIGNED_BYTE]].forEach(([data, type], index) => {
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER, bytes(data), gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(index);
-    gl.vertexAttribPointer(index, 3, type, true, 0, 0);
+function buffer(gl, target, data) {
+  const result = gl.createBuffer();
+  gl.bindBuffer(target, result);
+  gl.bufferData(target, data, gl.STATIC_DRAW);
+  return result;
+}
+
+/** One mesh for each livery of the model. */
+function meshes(gl, model) {
+  gl.bindVertexArray(null);
+  const positions = buffer(gl, gl.ARRAY_BUFFER, bytes(model.positions)), data = bytes(model.triangles);
+  const triangles = buffer(gl, gl.ELEMENT_ARRAY_BUFFER, data);
+  return model.colors.map(livery => {
+    const colors = buffer(gl, gl.ARRAY_BUFFER, bytes(livery)), array = gl.createVertexArray();
+    gl.bindVertexArray(array);
+    [[positions, gl.SHORT], [colors, gl.UNSIGNED_BYTE]].forEach(([source, type], index) => {
+      gl.bindBuffer(gl.ARRAY_BUFFER, source);
+      gl.enableVertexAttribArray(index);
+      gl.vertexAttribPointer(index, 3, type, true, 0, 0);
+    });
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, triangles);
+    gl.bindVertexArray(null);
+    return {array, count: data.length / 2};
   });
-  const triangles = bytes(plane.triangles);
-  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
-  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, triangles, gl.STATIC_DRAW);
-  return {array, count: triangles.length / 2};
 }
 
 function skyTexture(gl, tiles) {
@@ -206,12 +254,16 @@ function earthTurn(seconds) {
   });
 }
 
-// Every visit begins differently, but always with some aircraft in front of the earth.
-function randomOrbits() {
-  for (;;) {
-    const orbits = ORBITS.map(orbit => [...orbit, 2 * Math.PI * Math.random(), Math.random()]);
-    if (orbits.filter(orbit => planePlace(orbit, 0)[14] > 0.3).length >= 2) return orbits;
-  }
+/** Great circles in the system of the earth, different on every visit. */
+function randomOrbits(count) {
+  const between = ([low, high], part) => low + (high - low) * part;
+  return Array.from({length: count}, (_, index) => ({
+    inclination: Math.acos(1 - 2 * Math.random()),  // no direction is preferred; above 90 degrees it goes east
+    direction: 2 * Math.PI * Math.random(),
+    start: 2 * Math.PI * Math.random(),
+    speed: 2 * Math.PI / between(PERIODS, Math.random()),
+    radius: between(HEIGHTS, index / (count - 1)),
+  }));
 }
 
 /** Brightness of a light that flashes once or several times in a row, then pauses. */
@@ -224,9 +276,12 @@ function flash(seconds, every, count = 1) {
   return 0;
 }
 
-function planePlace([inclination, radius, period, direction, start], seconds, size = 1) {
-  const angle = 2 * Math.PI * (seconds / period + start), [si, ci] = [Math.sin(inclination), Math.cos(inclination)];
-  const a = [Math.cos(direction), 0, Math.sin(direction)], b = [-a[2] * ci, si, a[0] * ci];
+/** Matrix from the aircraft (x = right, y = nose, z = up) to the view; turn is the result of earthTurn(). */
+function planePlace({inclination, direction, start, speed, radius}, seconds, size, turn) {
+  const angle = start + speed * seconds, [si, ci] = [Math.sin(inclination), Math.cos(inclination)];
+  const [x, z] = [Math.cos(direction), Math.sin(direction)];
+  const [a, b] = [[x, 0, z], [-z * ci, si, x * ci]].map(axis =>
+    [0, 1, 2].map(i => turn[i] * axis[0] + turn[3 + i] * axis[1] + turn[6 + i] * axis[2]));
   const up = a.map((v, i) => v * Math.cos(angle) + b[i] * Math.sin(angle));
   const nose = a.map((v, i) => b[i] * Math.cos(angle) - v * Math.sin(angle));
   const right = [0, 1, 2].map(i => nose[(i + 1) % 3] * up[(i + 2) % 3] - nose[(i + 2) % 3] * up[(i + 1) % 3]);
@@ -245,19 +300,21 @@ const picture = url => load(url).then(response => response.blob()).then(createIm
 export async function create(canvas) {
   const gl = canvas.getContext("webgl2", {antialias: true, powerPreference: "low-power"});
   if (!gl) throw new Error("WebGL 2 is not available");
-  const [image, planes] = await Promise.all([
+  const [image, models] = await Promise.all([
     picture("/background/earth.jpg"),
     load("/background/planes").then(r => r.json()),
   ]);
 
-  const orbits = randomOrbits(), delays = orbits.map(() => 10 * Math.random());  // not all flash together
-  let sky, earth, plane, light, fleet, tiles, fadeStart;
+  const planes = models.flatMap(model => model.colors.map(() => model));  // one for each livery
+  const orbits = randomOrbits(planes.length), delays = orbits.map(() => 10 * Math.random());  // not all flash together
+  let sky, earth, plane, trail, light, fleet, tiles, fadeStart;
   function setup() {
     sky = program(gl, FULL_VERTEX, SKY_FRAGMENT);
     earth = program(gl, FULL_VERTEX, EARTH_FRAGMENT);
     plane = program(gl, PLANE_VERTEX, PLANE_FRAGMENT);
+    trail = program(gl, TRAIL_VERTEX, TRAIL_FRAGMENT);
     light = program(gl, LIGHT_VERTEX, LIGHT_FRAGMENT);
-    fleet = planes.map(data => mesh(gl, data));
+    fleet = models.flatMap(model => meshes(gl, model));
     earthTexture(gl, image);
     if (tiles) skyTexture(gl, tiles);
   }
@@ -299,7 +356,7 @@ export async function create(canvas) {
     if (canvas.width !== width || canvas.height !== height) [canvas.width, canvas.height] = [width, height];
     gl.viewport(0, 0, width, height);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    const halfView = [TAN * width / height, TAN];
+    const halfView = [TAN * width / height, TAN], turn = earthTurn(seconds);
 
     gl.disable(gl.DEPTH_TEST);
     if (tiles) drawSky(width, height, seconds, still);
@@ -307,14 +364,14 @@ export async function create(canvas) {
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(earth.program);
     gl.uniform2fv(earth.halfView, halfView);
-    gl.uniformMatrix3fv(earth.turn, false, earthTurn(seconds));
+    gl.uniformMatrix3fv(earth.turn, false, turn);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     gl.disable(gl.BLEND);
     gl.enable(gl.DEPTH_TEST);
     gl.useProgram(plane.program);
     gl.uniform2fv(plane.halfView, halfView);
-    const places = orbits.map((orbit, index) => planePlace(orbit, seconds, planes[index].size));
+    const places = orbits.map((orbit, index) => planePlace(orbit, seconds, planes[index].size, turn));
     fleet.forEach(({array, count}, index) => {
       gl.uniformMatrix4fv(plane.place, false, places[index]);
       gl.bindVertexArray(array);
@@ -322,8 +379,19 @@ export async function create(canvas) {
     });
     gl.bindVertexArray(null);
 
-    gl.disable(gl.DEPTH_TEST);
     gl.enable(gl.BLEND);
+    gl.depthMask(false);  // aircraft cover contrails, but contrails cover nothing
+    gl.useProgram(trail.program);
+    gl.uniform2fv(trail.halfView, halfView);
+    gl.uniform1f(trail.pixel, 2 * TAN / height);
+    places.forEach((place, index) => {
+      gl.uniformMatrix4fv(trail.place, false, place);
+      gl.uniform1f(trail.speed, orbits[index].speed);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 2 * TRAIL_STEPS + 2);
+    });
+    gl.depthMask(true);
+
+    gl.disable(gl.DEPTH_TEST);
     gl.useProgram(light.program);
     gl.uniform2fv(light.halfView, halfView);
     places.forEach((place, index) => drawLights(index, place, height, seconds, still));

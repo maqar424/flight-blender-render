@@ -123,10 +123,12 @@ unter 2. Mit dem Default belegt ein Langstrecken-Render in 4K etwa 6,5 GB. Auf k
 
 Während des Renderns zeigt die Seite etwa alle zwei Sekunden das zuletzt fertige Bild, am Ende steht dort das Video.
 
-Der Schalter „Weltraum“ oben rechts zeigt im Hintergrund die Erde vor einem sehr langsam ziehenden Sternenhimmel, umkreist von fünf
-Flugzeugen, die jedes Mal woanders starten. Beim Laden der Seite ist er aus. Ist er an, blendet „Plane Spotting“ alles außer dem Titel
-aus; ein laufender Render geht dabei weiter. Die Lichter der Flugzeuge arbeiten wie in echt: links Rot und rechts Grün leuchten
-dauerhaft, geblinkt wird in Weiß an den Flügelspitzen (bei Airbus doppelt) und in Rot am Rumpf.
+Der Schalter „Weltraum“ oben rechts zeigt im Hintergrund die Erde vor einem sehr langsam ziehenden Sternenhimmel, umkreist von 15
+Flugzeugen (jedes Modell in jeder Lackierung), die jedes Mal woanders starten. Sie fliegen relativ zur Erde, drehen sich also mit
+ihr mit, und ziehen Kondensstreifen hinter sich her, die nach 24 Sekunden verschwunden sind. Beim Laden der Seite ist er aus. Ist
+er an, blendet „Plane Spotting“ alles außer dem Titel aus; ein laufender Render geht dabei weiter. Die Lichter der Flugzeuge
+arbeiten wie in echt: links Rot und rechts Grün leuchten dauerhaft, geblinkt wird in Weiß an den Flügelspitzen (bei Airbus
+doppelt) und in Rot am Rumpf.
 
 Das alles zeichnet der Browser selbst (WebGL 2), den Server kostet es nichts. Ist im Betriebssystem „Bewegung reduzieren“ eingestellt,
 steht das Bild still. Beim allerersten Start geht der Schalter erst, wenn die Erdtextur geladen ist.
